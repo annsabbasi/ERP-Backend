@@ -102,6 +102,7 @@ permission keys (Stage 1).
 
 | Difference                                                                                                                          | Spec                              | Record   |
 | ----------------------------------------------------------------------------------------------------------------------------------- | --------------------------------- | -------- |
+| A test server (staging) with test data only is deployed by hand for testers of the desktop app; production waits for go-live.       | Development, staging, production  | ADR 0011 |
 | Until go-live everything runs on one PC over localhost; nothing deploys, and the `LOCAL_ONLY` guard refuses any non-local database. | Development, staging, production  | ADR 0007 |
 | Supabase and Railway run in Singapore (`ap-southeast-1`, `asia-southeast1`).                                                        | "chosen for latency … as an ADR"  | ADR 0005 |
 | Main-only commits, no pull requests.                                                                                                | §12.10.4 branches and code review | ADR 0004 |
