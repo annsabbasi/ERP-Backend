@@ -11,7 +11,8 @@
     "test": "node --experimental-vm-modules node_modules/jest/bin/jest.js",
     "auth:init": "node scripts/auth-init.mjs",
     "staff:create-owner": "node dist/cli/create-platform-owner.js",
-    "dev:seed-member": "node dist/cli/seed-demo-member.js"
+    "dev:seed-member": "node dist/cli/seed-demo-member.js",
+    "staging:seed-tester": "node dist/cli/seed-tester.js"
   },
   "dependencies": {
     "@erp/contracts": "workspace:*",
