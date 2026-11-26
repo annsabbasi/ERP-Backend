@@ -73,6 +73,21 @@ permission keys (Stage 1).
 | Four-eyes covers template publish, country-pack publish and price changes so far; the other ◐ actions gain it in the stages that build them.                                    | §3.2.1 ◐ cells                                | Stages 5–9 |
 | Roles in the shipped templates are built from the registry's permission keys; rights in the Parts 07–08 role descriptions that have no key yet come with their modules.         | §8.2.18, §8.3.17 role lists                   | Stage 4    |
 
+## Parties (Part 06 §6.2.1, Part 11 §11.5)
+
+| Difference                                                                                                                                                                                                         | Spec                                                  | Record        |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------- | ------------- |
+| A party holds the roles customer and supplier; guest, guardian, allottee and patient are added with their industry packs.                                                                                          | §6.2.1 lists every role                               | Parties stage |
+| The customer terms leave out price list, territory, receivable control account and dunning policy, and the supplier terms the payable control account; those fields join when their tables exist (Sales, Finance). | §6.2.1 "Customer role", "Supplier role"               | Parties stage |
+| Customer group, supplier group and withholding profile are free text until their master tables exist.                                                                                                              | §6.2.1 implies master data                            | Parties stage |
+| Photo or logo and the geo-location of addresses are not stored yet; they come with Files & Attachments (`core.files`).                                                                                             | §6.2.1 "Identity", "Contact"                          | Parties stage |
+| The national ID and bank account numbers are encrypted with AES-256-GCM under sub-keys derived from `AUTH_ENCRYPTION_KEY` (HKDF, one per purpose), and the national ID has a keyed hash for duplicate checks.      | §11.1 "Encrypted columns" names no key                | Parties stage |
+| Duplicates are found by name, e-mail, phone and national ID and shown before a new party is saved; the merge tool (`core.parties.merge`) comes later.                                                              | §6.2.1 "merge tool keeps the history of both records" | Parties stage |
+| The overview shows the record's own facts. Balance, credit available, open documents, opportunities and visits appear as the modules that own them are built.                                                      | §6.2.1 "Overview (the 360 page)"                      | Parties stage |
+| The Activity tab shows the change history from the company audit log (who, when, which fields; sensitive values only as keyed fingerprints). Comments and @mentions come with `core.activity`.                     | §6.2 `core.activity` timeline                         | Parties stage |
+| Contact persons, addresses, roles and their terms are saved with the party in one `PUT` guarded by the party's version, not as separate endpoints.                                                                 | §11.9 resources and sub-resources                     | Parties stage |
+| Codes are stored in capitals and unique per company; parties are archived and restored, never deleted.                                                                                                             | §11.7.1 "delete … archive master data"                | Parties stage |
+
 ## Data and tenancy (Part 10 §10.5, Part 11 §11.3–11.4)
 
 | Difference                                                                                                                                                                            | Spec                                             | Record              |
