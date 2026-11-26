@@ -23,6 +23,12 @@ export const TENANT_MODELS: ReadonlySet<string> = new Set([
   'OutboxEvent',
   'ProcessedEvent',
   'TenantModuleState',
+  'Party',
+  'PartyRole',
+  'PartyContact',
+  'PartyAddress',
+  'CustomerProfile',
+  'SupplierProfile',
   'Invitation',
 ]);
 

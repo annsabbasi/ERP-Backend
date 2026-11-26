@@ -23,6 +23,12 @@ export const TENANT_TABLES: Readonly<Record<string, string>> = {
   'app.outbox': 'OutboxEvent',
   'app.processed_events': 'ProcessedEvent',
   'app.tenant_module_state': 'TenantModuleState',
+  'app.parties': 'Party',
+  'app.party_roles': 'PartyRole',
+  'app.party_contacts': 'PartyContact',
+  'app.party_addresses': 'PartyAddress',
+  'app.customer_profiles': 'CustomerProfile',
+  'app.supplier_profiles': 'SupplierProfile',
   'identity.invitations': 'Invitation',
 };
 
@@ -37,6 +43,11 @@ export type TenantFixture = {
   teamId: string;
   membershipId: string;
   roleId: string;
+  partyId: string;
+  partyContactId: string;
+  partyAddressId: string;
+  customerProfileId: string;
+  supplierProfileId: string;
   invitationId: string;
   invitationTokenHash: string;
 };
@@ -69,6 +80,11 @@ export async function createTenantWithData(
     teamId: uuidv7(),
     membershipId: uuidv7(),
     roleId: uuidv7(),
+    partyId: uuidv7(),
+    partyContactId: uuidv7(),
+    partyAddressId: uuidv7(),
+    customerProfileId: uuidv7(),
+    supplierProfileId: uuidv7(),
     invitationId: uuidv7(),
     invitationTokenHash: `${label}-${uuidv7()}`.padEnd(64, '0').slice(0, 64),
   };
@@ -150,6 +166,32 @@ export async function createTenantWithData(
     `INSERT INTO app.tenant_module_state (tenant_id, module_key, status, version) VALUES ($1, 'restaurant', 'installed', '0')`,
     [t],
   );
+  await q(
+    `INSERT INTO app.parties (id, tenant_id, kind, name, owner_membership_id)
+     VALUES ($1, $2, 'organization', $3, $4)`,
+    [f.partyId, t, `${label} Traders`, f.membershipId],
+  );
+  await q(`INSERT INTO app.party_roles (tenant_id, party_id, role) VALUES ($1, $2, 'customer')`, [
+    t,
+    f.partyId,
+  ]);
+  await q(
+    `INSERT INTO app.party_contacts (id, tenant_id, party_id, name, is_primary) VALUES ($1, $2, $3, 'Buyer', true)`,
+    [f.partyContactId, t, f.partyId],
+  );
+  await q(
+    `INSERT INTO app.party_addresses (id, tenant_id, party_id, kind, line1, country) VALUES ($1, $2, $3, 'billing', 'Mall Road', 'PK')`,
+    [f.partyAddressId, t, f.partyId],
+  );
+  await q(
+    `INSERT INTO app.customer_profiles (id, tenant_id, party_id, sales_rep_membership_id) VALUES ($1, $2, $3, $4)`,
+    [f.customerProfileId, t, f.partyId, f.membershipId],
+  );
+  await q(`INSERT INTO app.supplier_profiles (id, tenant_id, party_id) VALUES ($1, $2, $3)`, [
+    f.supplierProfileId,
+    t,
+    f.partyId,
+  ]);
   await q(
     `INSERT INTO identity.invitations (id, tenant_id, membership_id, email, kind, token_hash, expires_at)
      VALUES ($1, $2, $3, $4, 'member', $5, now() + interval '7 days')`,

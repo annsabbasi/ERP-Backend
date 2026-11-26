@@ -64,7 +64,33 @@ const REFERENCES = [
     target: 'app.memberships',
     row: 'invitationId',
   },
+  {
+    table: 'app.parties',
+    column: 'owner_membership_id',
+    target: 'app.memberships',
+    row: 'partyId',
+  },
+  {
+    table: 'app.customer_profiles',
+    column: 'sales_rep_membership_id',
+    target: 'app.memberships',
+    row: 'customerProfileId',
+  },
+  { table: 'app.party_contacts', column: 'party_id', target: 'app.parties', row: 'partyContactId' },
+  {
+    table: 'app.party_addresses',
+    column: 'party_id',
+    target: 'app.parties',
+    row: 'partyAddressId',
+  },
 ] as const satisfies readonly { row: keyof TenantFixture; [k: string]: string }[];
+
+/** Required references whose rows go with the row they point at (ON DELETE CASCADE). */
+const CASCADES: ReadonlySet<string> = new Set([
+  'identity.invitations',
+  'app.party_contacts',
+  'app.party_addresses',
+]);
 
 let owner: pg.Client;
 let app: pg.Client;
@@ -120,6 +146,10 @@ async function freshTarget(target: string, f: TenantFixture): Promise<string> {
     ],
     'app.positions': [
       `INSERT INTO app.positions (id, tenant_id, title) VALUES ($1, $2, 'Spare')`,
+      [id, f.tenantId],
+    ],
+    'app.parties': [
+      `INSERT INTO app.parties (id, tenant_id, kind, name) VALUES ($1, $2, 'person', 'Spare')`,
       [id, f.tenantId],
     ],
   };
@@ -197,20 +227,36 @@ describe.each(REFERENCES)('$table ($column) → $target', ({ table, column, targ
 
   it('clears or removes only its own tenant’s rows when the target is deleted', async () => {
     const mine = await freshTarget(target, a);
-    const source = table === 'identity.invitations' ? await spareInvitation(mine) : a[row];
-    if (table !== 'identity.invitations') await asTenant(a.tenantId, update, [source, mine]);
+    const cascades = CASCADES.has(table);
+    const source = cascades ? await spareChild(table, mine) : a[row];
+    if (!cascades) await asTenant(a.tenantId, update, [source, mine]);
+    const othersBefore = await owner.query(`SELECT count(*)::int AS n FROM ${table}`);
     await asTenant(a.tenantId, `DELETE FROM ${target} WHERE id = $1`, [mine]);
     const { rows } = await owner.query(
       `SELECT tenant_id, ${column} AS ref FROM ${table} WHERE id = $1`,
       [source],
     );
-    if (table === 'identity.invitations') {
-      expect(rows).toEqual([]); // ON DELETE CASCADE: the invitation goes with its membership
+    if (cascades) {
+      expect(rows).toEqual([]); // ON DELETE CASCADE: the row goes with the one it belongs to
+      const othersAfter = await owner.query(`SELECT count(*)::int AS n FROM ${table}`);
+      expect(othersAfter.rows[0].n).toBe(othersBefore.rows[0].n - 1);
     } else {
       expect(rows).toEqual([{ tenant_id: a.tenantId, ref: null }]); // SET NULL (column) only
     }
   });
 });
+
+/** A row of tenant A in `table` that belongs to `parentId`, so that deleting the parent is safe. */
+async function spareChild(table: string, parentId: string): Promise<string> {
+  if (table === 'identity.invitations') return spareInvitation(parentId);
+  const id = uuidv7();
+  const insert: Record<string, string> = {
+    'app.party_contacts': `INSERT INTO app.party_contacts (id, tenant_id, party_id, name) VALUES ($1, $2, $3, 'Spare')`,
+    'app.party_addresses': `INSERT INTO app.party_addresses (id, tenant_id, party_id, kind, line1, country) VALUES ($1, $2, $3, 'other', 'Spare', 'PK')`,
+  };
+  await owner.query(insert[table]!, [id, a.tenantId, parentId]);
+  return id;
+}
 
 /** An invitation of tenant A for a membership, so that deleting the membership is safe. */
 async function spareInvitation(membershipId: string): Promise<string> {

@@ -1047,6 +1047,177 @@ model ProcessedEvent {
   @@schema("app")
 }
 
+// ─────────────────────────────── app: parties (core.parties, Part 06 §6.2.1, §11.5) ───────────────────────────────
+
+/// One person or organization the company deals with; replaces the old build's Business Partners.
+model Party {
+  id                  String    @id @default(uuid(7)) @db.Uuid
+  tenantId            String    @map("tenant_id") @db.Uuid
+  /// The company's own reference, stored in capitals; unique per tenant when set.
+  code                String?
+  kind                String
+  name                String
+  otherName           String?   @map("other_name")
+  status              String    @default("active")
+  /// CNIC or registration number, sensitive (Part 04 §4.9.4): AES-256-GCM, never in clear (§11.1).
+  nationalIdEncrypted Bytes?    @map("national_id_encrypted")
+  /// Keyed hash of the national ID's letters and digits, for duplicate detection (§6.2.1).
+  nationalIdHash      String?   @map("national_id_hash")
+  ntn                 String?
+  strn                String?
+  email               String?
+  phone               String?
+  mobile              String?
+  whatsapp            String?
+  /// The last ten digits of every phone number of the party, for duplicate detection.
+  phoneKeys           String[]  @default([]) @map("phone_keys")
+  website             String?
+  tags                String[]  @default([])
+  /// Same-tenant reference: composite FK written in SQL (migration parties), not a Prisma relation, because Prisma cannot model an optional reference whose key includes the required tenant_id.
+  ownerMembershipId   String?   @map("owner_membership_id") @db.Uuid
+  notes               String?
+  archivedAt          DateTime? @map("archived_at") @db.Timestamptz(6)
+  createdAt           DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  createdBy           String?   @map("created_by") @db.Uuid
+  updatedAt           DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  updatedBy           String?   @map("updated_by") @db.Uuid
+  version             Int       @default(1)
+
+  roles           PartyRole[]
+  contacts        PartyContact[]
+  addresses       PartyAddress[]
+  customerProfile CustomerProfile?
+  supplierProfile SupplierProfile?
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, code])
+  @@index([tenantId, name, id])
+  @@index([tenantId, email])
+  @@index([phoneKeys], type: Gin)
+  @@index([tenantId, nationalIdHash])
+  @@index([tenantId, ownerMembershipId])
+  @@index([tenantId, createdBy])
+  @@map("parties")
+  @@schema("app")
+}
+
+/// The roles a party holds (customer, supplier; industry roles come with their packs).
+model PartyRole {
+  tenantId  String   @map("tenant_id") @db.Uuid
+  partyId   String   @map("party_id") @db.Uuid
+  role      String
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  createdBy String?  @map("created_by") @db.Uuid
+
+  party Party @relation(fields: [tenantId, partyId], references: [tenantId, id], onDelete: Cascade)
+
+  @@id([tenantId, partyId, role])
+  @@index([tenantId, role])
+  @@map("party_roles")
+  @@schema("app")
+}
+
+/// Contact persons of an organization.
+model PartyContact {
+  id        String   @id @default(uuid(7)) @db.Uuid
+  tenantId  String   @map("tenant_id") @db.Uuid
+  partyId   String   @map("party_id") @db.Uuid
+  name      String
+  position  String?
+  email     String?
+  phone     String?
+  mobile    String?
+  isPrimary Boolean  @default(false) @map("is_primary")
+  notes     String?
+  sortOrder Int      @default(0) @map("sort_order")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  party Party @relation(fields: [tenantId, partyId], references: [tenantId, id], onDelete: Cascade)
+
+  @@unique([tenantId, id])
+  @@index([tenantId, partyId])
+  @@map("party_contacts")
+  @@schema("app")
+}
+
+/// Billing, shipping, office or home addresses of a party.
+model PartyAddress {
+  id         String   @id @default(uuid(7)) @db.Uuid
+  tenantId   String   @map("tenant_id") @db.Uuid
+  partyId    String   @map("party_id") @db.Uuid
+  kind       String
+  label      String?
+  line1      String
+  line2      String?
+  city       String?
+  region     String?
+  postalCode String?  @map("postal_code")
+  country    String   @db.Char(2)
+  isDefault  Boolean  @default(false) @map("is_default")
+  sortOrder  Int      @default(0) @map("sort_order")
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt  DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  party Party @relation(fields: [tenantId, partyId], references: [tenantId, id], onDelete: Cascade)
+
+  @@unique([tenantId, id])
+  @@index([tenantId, partyId])
+  @@map("party_addresses")
+  @@schema("app")
+}
+
+/// The customer role's terms (§6.2.1). Kept when the role is removed, so adding it back restores them.
+model CustomerProfile {
+  id                   String   @id @default(uuid(7)) @db.Uuid
+  tenantId             String   @map("tenant_id") @db.Uuid
+  partyId              String   @map("party_id") @db.Uuid
+  customerGroup        String?  @map("customer_group")
+  currency             String?  @db.Char(3)
+  paymentTermsDays     Int?     @map("payment_terms_days")
+  creditLimit          Decimal? @map("credit_limit") @db.Decimal(19, 4)
+  creditHold           Boolean  @default(false) @map("credit_hold")
+  discountPct          Decimal? @map("discount_pct") @db.Decimal(7, 4)
+  /// Same-tenant reference: composite FK written in SQL (migration parties), not a Prisma relation, because Prisma cannot model an optional reference whose key includes the required tenant_id.
+  salesRepMembershipId String?  @map("sales_rep_membership_id") @db.Uuid
+  createdAt            DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt            DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  party Party @relation(fields: [tenantId, partyId], references: [tenantId, id], onDelete: Cascade)
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, partyId])
+  @@index([tenantId, salesRepMembershipId])
+  @@map("customer_profiles")
+  @@schema("app")
+}
+
+/// The supplier role's terms (§6.2.1). Kept when the role is removed, so adding it back restores them.
+model SupplierProfile {
+  id                   String   @id @default(uuid(7)) @db.Uuid
+  tenantId             String   @map("tenant_id") @db.Uuid
+  partyId              String   @map("party_id") @db.Uuid
+  supplierGroup        String?  @map("supplier_group")
+  currency             String?  @db.Char(3)
+  paymentTermsDays     Int?     @map("payment_terms_days")
+  leadTimeDays         Int?     @map("lead_time_days")
+  rating               Int?     @db.SmallInt
+  withholdingProfile   String?  @map("withholding_profile")
+  bankName             String?  @map("bank_name")
+  bankAccountTitle     String?  @map("bank_account_title")
+  /// Bank account number or IBAN, sensitive (Part 04 §4.9.4): AES-256-GCM, never in clear (§11.1).
+  bankAccountEncrypted Bytes?   @map("bank_account_encrypted")
+  createdAt            DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt            DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  party Party @relation(fields: [tenantId, partyId], references: [tenantId, id], onDelete: Cascade)
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, partyId])
+  @@map("supplier_profiles")
+  @@schema("app")
+}
+
 /// Installer state per module and tenant (Part 10 §10.8).
 model TenantModuleState {
   tenantId  String    @map("tenant_id") @db.Uuid
