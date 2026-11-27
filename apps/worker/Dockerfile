@@ -16,6 +16,9 @@ FROM base AS build
 COPY --from=pruned /repo/out/json/ ./
 RUN pnpm install --frozen-lockfile
 COPY --from=pruned /repo/out/full/ ./
+# `prisma generate` loads prisma.config.ts, which needs a database URL; nothing connects
+# during the build, so a local placeholder is enough. The runtime stage does not keep it.
+ENV DATABASE_URL=postgresql://build@localhost:5432/build
 RUN pnpm turbo run build --filter=@erp/worker
 
 FROM base AS runtime
