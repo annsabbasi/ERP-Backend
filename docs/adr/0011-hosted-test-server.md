@@ -34,6 +34,18 @@ over installers that only work beside a local backend.
 - **Not hosted yet.** The web app and the Platform Console, e-mail (D4: invitations and
   password-reset mails are not sent), the domain (D3) and Turnstile (D8).
 
+## As built (28 November 2026)
+
+- Railway project `erp-staging` on the Free plan: services `api` (apps/api/Dockerfile, pre-deploy
+  `scripts/staging-roles.mjs`, `db:migrate:deploy`, `db:seed`), `Postgres` (Railway's own, instead
+  of Supabase: the Free plan allows one volume and no other provider was needed) and `Redis`
+  (`redis:7.4.8-alpine` without a volume). No worker yet, so no e-mail and no outbox dispatch.
+  Free-plan services sleep when idle; the first request after a pause wakes them.
+- API: https://api-production-cd1fcffa.up.railway.app (database URLs built from Railway references,
+  `sslmode=disable` on Railway's private network).
+- Installers: erp-electron pre-release `test-v0.1.0` and the public Vercel Blob store
+  `erp-desktop-installers` (path `erp-system/0.1.0/`).
+
 ## Consequences
 
 - Testers can use the desktop app from anywhere, against data that can be thrown away.
