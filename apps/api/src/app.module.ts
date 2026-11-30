@@ -7,6 +7,9 @@ import { AuthModule } from './modules/auth/auth.module';
 import { DatabaseModule } from './modules/database/database.module';
 import { FlagsModule } from './modules/flags/flags.module';
 import { HealthModule } from './modules/health/health.module';
+import { BudgetsModule } from './modules/budgets/budgets.module';
+import { InventoryModule } from './modules/inventory/inventory.module';
+import { OrgModule } from './modules/org/org.module';
 import { PartiesModule } from './modules/parties/parties.module';
 import { PlatformModule } from './modules/platform/platform.module';
 import { RedisModule } from './modules/redis/redis.service';
@@ -22,6 +25,9 @@ import { RedisModule } from './modules/redis/redis.service';
     FlagsModule,
     AccessModule,
     PartiesModule,
+    OrgModule,
+    BudgetsModule,
+    InventoryModule,
     PlatformModule,
     HealthModule,
   ],
