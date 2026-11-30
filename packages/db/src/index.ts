@@ -1,4 +1,7 @@
 export * from './generated/prisma/client';
+// The bundled type declarations keep only the Decimal type inside the Prisma namespace, so the
+// runtime class is exported by name for code that builds amounts.
+export { Decimal } from './generated/prisma/internal/prismaNamespace';
 export { createPrismaClient } from './client';
 export {
   assertLocalOnly,

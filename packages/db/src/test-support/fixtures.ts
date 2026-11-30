@@ -29,6 +29,18 @@ export const TENANT_TABLES: Readonly<Record<string, string>> = {
   'app.party_addresses': 'PartyAddress',
   'app.customer_profiles': 'CustomerProfile',
   'app.supplier_profiles': 'SupplierProfile',
+  'app.cost_centres': 'CostCentre',
+  'app.budget_heads': 'BudgetHead',
+  'app.budget_proposals': 'BudgetProposal',
+  'app.budget_proposal_lines': 'BudgetProposalLine',
+  'app.annual_budgets': 'AnnualBudget',
+  'app.annual_budget_lines': 'AnnualBudgetLine',
+  'app.units': 'Unit',
+  'app.item_categories': 'ItemCategory',
+  'app.items': 'Item',
+  'app.warehouses': 'Warehouse',
+  'app.stock_moves': 'StockMove',
+  'app.stock_balances': 'StockBalance',
   'identity.invitations': 'Invitation',
 };
 
@@ -48,6 +60,17 @@ export type TenantFixture = {
   partyAddressId: string;
   customerProfileId: string;
   supplierProfileId: string;
+  costCentreId: string;
+  budgetHeadId: string;
+  budgetProposalId: string;
+  budgetProposalLineId: string;
+  annualBudgetId: string;
+  annualBudgetLineId: string;
+  unitId: string;
+  itemCategoryId: string;
+  itemId: string;
+  warehouseId: string;
+  stockMoveId: string;
   invitationId: string;
   invitationTokenHash: string;
 };
@@ -85,6 +108,17 @@ export async function createTenantWithData(
     partyAddressId: uuidv7(),
     customerProfileId: uuidv7(),
     supplierProfileId: uuidv7(),
+    costCentreId: uuidv7(),
+    budgetHeadId: uuidv7(),
+    budgetProposalId: uuidv7(),
+    budgetProposalLineId: uuidv7(),
+    annualBudgetId: uuidv7(),
+    annualBudgetLineId: uuidv7(),
+    unitId: uuidv7(),
+    itemCategoryId: uuidv7(),
+    itemId: uuidv7(),
+    warehouseId: uuidv7(),
+    stockMoveId: uuidv7(),
     invitationId: uuidv7(),
     invitationTokenHash: `${label}-${uuidv7()}`.padEnd(64, '0').slice(0, 64),
   };
@@ -192,6 +226,56 @@ export async function createTenantWithData(
     t,
     f.partyId,
   ]);
+  await q(
+    `INSERT INTO app.cost_centres (id, tenant_id, code, name, department_id) VALUES ($1, $2, 'CC-1', 'Kitchen costs', $3)`,
+    [f.costCentreId, t, f.departmentId],
+  );
+  await q(
+    `INSERT INTO app.budget_heads (id, tenant_id, code, name, kind) VALUES ($1, $2, 'SAL', 'Salaries', 'expense')`,
+    [f.budgetHeadId, t],
+  );
+  await q(
+    `INSERT INTO app.budget_proposals (id, tenant_id, fiscal_year, department_id, status, total) VALUES ($1, $2, 2026, $3, 'approved', 1000)`,
+    [f.budgetProposalId, t, f.departmentId],
+  );
+  await q(
+    `INSERT INTO app.budget_proposal_lines (id, tenant_id, proposal_id, budget_head_id, cost_centre_id, amount) VALUES ($1, $2, $3, $4, $5, 1000)`,
+    [f.budgetProposalLineId, t, f.budgetProposalId, f.budgetHeadId, f.costCentreId],
+  );
+  await q(
+    `INSERT INTO app.annual_budgets (id, tenant_id, fiscal_year, status, total) VALUES ($1, $2, 2026, 'approved', 1000)`,
+    [f.annualBudgetId, t],
+  );
+  await q(
+    `INSERT INTO app.annual_budget_lines (id, tenant_id, annual_budget_id, proposal_id, department_id, budget_head_id, amount)
+     VALUES ($1, $2, $3, $4, $5, $6, 1000)`,
+    [f.annualBudgetLineId, t, f.annualBudgetId, f.budgetProposalId, f.departmentId, f.budgetHeadId],
+  );
+  await q(`INSERT INTO app.units (id, tenant_id, code, name) VALUES ($1, $2, 'PCS', 'Pieces')`, [
+    f.unitId,
+    t,
+  ]);
+  await q(
+    `INSERT INTO app.item_categories (id, tenant_id, code, name) VALUES ($1, $2, 'GEN', 'General')`,
+    [f.itemCategoryId, t],
+  );
+  await q(
+    `INSERT INTO app.items (id, tenant_id, code, name, type, category_id, unit_id) VALUES ($1, $2, 'RICE', 'Rice', 'stock', $3, $4)`,
+    [f.itemId, t, f.itemCategoryId, f.unitId],
+  );
+  await q(
+    `INSERT INTO app.warehouses (id, tenant_id, code, name, branch_id) VALUES ($1, $2, 'MAIN', 'Main store', $3)`,
+    [f.warehouseId, t, f.branchId],
+  );
+  await q(
+    `INSERT INTO app.stock_moves (id, tenant_id, document_id, kind, item_id, warehouse_id, quantity, unit_cost)
+     VALUES ($1, $2, $3, 'receipt', $4, $5, 5, 10)`,
+    [f.stockMoveId, t, uuidv7(), f.itemId, f.warehouseId],
+  );
+  await q(
+    `INSERT INTO app.stock_balances (tenant_id, item_id, warehouse_id, quantity, average_cost) VALUES ($1, $2, $3, 5, 10)`,
+    [t, f.itemId, f.warehouseId],
+  );
   await q(
     `INSERT INTO identity.invitations (id, tenant_id, membership_id, email, kind, token_hash, expires_at)
      VALUES ($1, $2, $3, $4, 'member', $5, now() + interval '7 days')`,

@@ -21,6 +21,7 @@ const WITHOUT_FK: Readonly<Record<string, string>> = {
   'app.processed_events.event_id': 'outbox rows are pruned after dispatch',
   'app.settings.scope_id': 'polymorphic: company, legal entity, branch or user scope',
   'app.memberships.employee_id': 'the People module adds its table and the FK',
+  'app.stock_moves.document_id': 'groups the lines of one receipt or issue; no document table yet',
 };
 
 /** Every optional or required reference from one tenant row to another. */
@@ -83,6 +84,26 @@ const REFERENCES = [
     target: 'app.parties',
     row: 'partyAddressId',
   },
+  {
+    table: 'app.cost_centres',
+    column: 'department_id',
+    target: 'app.departments',
+    row: 'costCentreId',
+  },
+  {
+    table: 'app.budget_proposal_lines',
+    column: 'cost_centre_id',
+    target: 'app.cost_centres',
+    row: 'budgetProposalLineId',
+  },
+  {
+    table: 'app.item_categories',
+    column: 'parent_id',
+    target: 'app.item_categories',
+    row: 'itemCategoryId',
+  },
+  { table: 'app.items', column: 'category_id', target: 'app.item_categories', row: 'itemId' },
+  { table: 'app.warehouses', column: 'branch_id', target: 'app.branches', row: 'warehouseId' },
 ] as const satisfies readonly { row: keyof TenantFixture; [k: string]: string }[];
 
 /** Required references whose rows go with the row they point at (ON DELETE CASCADE). */
@@ -151,6 +172,14 @@ async function freshTarget(target: string, f: TenantFixture): Promise<string> {
     'app.parties': [
       `INSERT INTO app.parties (id, tenant_id, kind, name) VALUES ($1, $2, 'person', 'Spare')`,
       [id, f.tenantId],
+    ],
+    'app.cost_centres': [
+      `INSERT INTO app.cost_centres (id, tenant_id, code, name) VALUES ($1, $2, $3, 'Spare')`,
+      [id, f.tenantId, code],
+    ],
+    'app.item_categories': [
+      `INSERT INTO app.item_categories (id, tenant_id, code, name) VALUES ($1, $2, $3, 'Spare')`,
+      [id, f.tenantId, code],
     ],
   };
   const [sql, params] = insert[target]!;

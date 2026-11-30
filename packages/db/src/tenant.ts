@@ -29,6 +29,18 @@ export const TENANT_MODELS: ReadonlySet<string> = new Set([
   'PartyAddress',
   'CustomerProfile',
   'SupplierProfile',
+  'CostCentre',
+  'BudgetHead',
+  'BudgetProposal',
+  'BudgetProposalLine',
+  'AnnualBudget',
+  'AnnualBudgetLine',
+  'Unit',
+  'ItemCategory',
+  'Item',
+  'Warehouse',
+  'StockMove',
+  'StockBalance',
   'Invitation',
 ]);
 

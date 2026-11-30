@@ -911,6 +911,9 @@ model Department {
   updatedBy        String?   @map("updated_by") @db.Uuid
   version          Int       @default(1)
 
+  budgetProposals   BudgetProposal[]
+  annualBudgetLines AnnualBudgetLine[]
+
   @@unique([tenantId, id])
   @@unique([tenantId, code])
   @@index([tenantId, parentId])
@@ -1215,6 +1218,310 @@ model SupplierProfile {
   @@unique([tenantId, id])
   @@unique([tenantId, partyId])
   @@map("supplier_profiles")
+  @@schema("app")
+}
+
+// ─────────────────────────────── app: budget setup (finance.budgets, Part 06 §6.3) ───────────────────────────────
+
+/// Cost centres (core.org cost_centres), optionally under a department.
+model CostCentre {
+  id           String    @id @default(uuid(7)) @db.Uuid
+  tenantId     String    @map("tenant_id") @db.Uuid
+  code         String
+  name         String
+  /// Same-tenant reference: composite FK written in SQL (migration budget_setup_inventory), not a Prisma relation, because Prisma cannot model an optional reference whose key includes the required tenant_id.
+  departmentId String?   @map("department_id") @db.Uuid
+  archivedAt   DateTime? @map("archived_at") @db.Timestamptz(6)
+  createdAt    DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  createdBy    String?   @map("created_by") @db.Uuid
+  updatedAt    DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  updatedBy    String?   @map("updated_by") @db.Uuid
+  version      Int       @default(1)
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, code])
+  @@index([tenantId, departmentId])
+  @@map("cost_centres")
+  @@schema("app")
+}
+
+/// What money is budgeted for: Salaries, Stationery, Equipment.
+model BudgetHead {
+  id          String    @id @default(uuid(7)) @db.Uuid
+  tenantId    String    @map("tenant_id") @db.Uuid
+  code        String
+  name        String
+  kind        String
+  description String?
+  archivedAt  DateTime? @map("archived_at") @db.Timestamptz(6)
+  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  createdBy   String?   @map("created_by") @db.Uuid
+  updatedAt   DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  updatedBy   String?   @map("updated_by") @db.Uuid
+  version     Int       @default(1)
+
+  proposalLines BudgetProposalLine[]
+  annualLines   AnnualBudgetLine[]
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, code])
+  @@map("budget_heads")
+  @@schema("app")
+}
+
+/// A department's budget proposal for one fiscal year: draft → submitted → approved, or returned.
+model BudgetProposal {
+  id             String    @id @default(uuid(7)) @db.Uuid
+  tenantId       String    @map("tenant_id") @db.Uuid
+  /// The calendar year the fiscal year starts in: 2026 = July 2026 – June 2027.
+  fiscalYear     Int       @map("fiscal_year")
+  departmentId   String    @map("department_id") @db.Uuid
+  title          String?
+  notes          String?
+  status         String    @default("draft")
+  total          Decimal   @default(0) @db.Decimal(19, 4)
+  submittedAt    DateTime? @map("submitted_at") @db.Timestamptz(6)
+  submittedBy    String?   @map("submitted_by") @db.Uuid
+  decidedAt      DateTime? @map("decided_at") @db.Timestamptz(6)
+  decidedBy      String?   @map("decided_by") @db.Uuid
+  decisionRemark String?   @map("decision_remark")
+  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  createdBy      String?   @map("created_by") @db.Uuid
+  updatedAt      DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  updatedBy      String?   @map("updated_by") @db.Uuid
+  version        Int       @default(1)
+
+  department  Department           @relation(fields: [tenantId, departmentId], references: [tenantId, id])
+  lines       BudgetProposalLine[]
+  annualLines AnnualBudgetLine[]
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, fiscalYear, departmentId])
+  @@index([tenantId, fiscalYear, status])
+  @@map("budget_proposals")
+  @@schema("app")
+}
+
+model BudgetProposalLine {
+  id            String   @id @default(uuid(7)) @db.Uuid
+  tenantId      String   @map("tenant_id") @db.Uuid
+  proposalId    String   @map("proposal_id") @db.Uuid
+  budgetHeadId  String   @map("budget_head_id") @db.Uuid
+  /// Same-tenant reference: composite FK written in SQL (migration budget_setup_inventory), not a Prisma relation, because Prisma cannot model an optional reference whose key includes the required tenant_id.
+  costCentreId  String?  @map("cost_centre_id") @db.Uuid
+  amount        Decimal  @db.Decimal(19, 4)
+  justification String?
+  sortOrder     Int      @default(0) @map("sort_order")
+  createdAt     DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  proposal   BudgetProposal @relation(fields: [tenantId, proposalId], references: [tenantId, id], onDelete: Cascade)
+  budgetHead BudgetHead     @relation(fields: [tenantId, budgetHeadId], references: [tenantId, id])
+
+  @@unique([tenantId, id])
+  @@index([tenantId, proposalId])
+  @@index([tenantId, budgetHeadId])
+  @@index([tenantId, costCentreId])
+  @@map("budget_proposal_lines")
+  @@schema("app")
+}
+
+/// The company's budget for one fiscal year: draft → submitted → approved (then frozen).
+model AnnualBudget {
+  id          String    @id @default(uuid(7)) @db.Uuid
+  tenantId    String    @map("tenant_id") @db.Uuid
+  fiscalYear  Int       @map("fiscal_year")
+  title       String?
+  notes       String?
+  status      String    @default("draft")
+  total       Decimal   @default(0) @db.Decimal(19, 4)
+  submittedAt DateTime? @map("submitted_at") @db.Timestamptz(6)
+  submittedBy String?   @map("submitted_by") @db.Uuid
+  approvedAt  DateTime? @map("approved_at") @db.Timestamptz(6)
+  approvedBy  String?   @map("approved_by") @db.Uuid
+  remark      String?
+  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  createdBy   String?   @map("created_by") @db.Uuid
+  updatedAt   DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  updatedBy   String?   @map("updated_by") @db.Uuid
+  version     Int       @default(1)
+
+  lines AnnualBudgetLine[]
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, fiscalYear])
+  @@map("annual_budgets")
+  @@schema("app")
+}
+
+/// The approved amounts, frozen when the annual budget is approved.
+model AnnualBudgetLine {
+  id             String  @id @default(uuid(7)) @db.Uuid
+  tenantId       String  @map("tenant_id") @db.Uuid
+  annualBudgetId String  @map("annual_budget_id") @db.Uuid
+  proposalId     String  @map("proposal_id") @db.Uuid
+  departmentId   String  @map("department_id") @db.Uuid
+  budgetHeadId   String  @map("budget_head_id") @db.Uuid
+  amount         Decimal @db.Decimal(19, 4)
+
+  annualBudget AnnualBudget   @relation(fields: [tenantId, annualBudgetId], references: [tenantId, id], onDelete: Cascade)
+  proposal     BudgetProposal @relation(fields: [tenantId, proposalId], references: [tenantId, id])
+  department   Department     @relation(fields: [tenantId, departmentId], references: [tenantId, id])
+  budgetHead   BudgetHead     @relation(fields: [tenantId, budgetHeadId], references: [tenantId, id])
+
+  @@unique([tenantId, id])
+  @@index([tenantId, annualBudgetId])
+  @@index([tenantId, proposalId])
+  @@index([tenantId, departmentId])
+  @@index([tenantId, budgetHeadId])
+  @@map("annual_budget_lines")
+  @@schema("app")
+}
+
+// ─────────────────────────────── app: inventory (inventory.stock, Part 06 §6.6) ───────────────────────────────
+
+model Unit {
+  id         String    @id @default(uuid(7)) @db.Uuid
+  tenantId   String    @map("tenant_id") @db.Uuid
+  code       String
+  name       String
+  decimals   Int       @default(0)
+  archivedAt DateTime? @map("archived_at") @db.Timestamptz(6)
+  createdAt  DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  createdBy  String?   @map("created_by") @db.Uuid
+  updatedAt  DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  updatedBy  String?   @map("updated_by") @db.Uuid
+  version    Int       @default(1)
+
+  items Item[]
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, code])
+  @@map("units")
+  @@schema("app")
+}
+
+model ItemCategory {
+  id         String    @id @default(uuid(7)) @db.Uuid
+  tenantId   String    @map("tenant_id") @db.Uuid
+  code       String
+  name       String
+  /// Same-tenant reference: composite FK written in SQL (migration budget_setup_inventory), not a Prisma relation, because Prisma cannot model an optional reference whose key includes the required tenant_id.
+  parentId   String?   @map("parent_id") @db.Uuid
+  archivedAt DateTime? @map("archived_at") @db.Timestamptz(6)
+  createdAt  DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  createdBy  String?   @map("created_by") @db.Uuid
+  updatedAt  DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  updatedBy  String?   @map("updated_by") @db.Uuid
+  version    Int       @default(1)
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, code])
+  @@index([tenantId, parentId])
+  @@map("item_categories")
+  @@schema("app")
+}
+
+model Item {
+  id           String    @id @default(uuid(7)) @db.Uuid
+  tenantId     String    @map("tenant_id") @db.Uuid
+  code         String
+  name         String
+  type         String
+  /// Same-tenant reference: composite FK written in SQL (migration budget_setup_inventory), not a Prisma relation, because Prisma cannot model an optional reference whose key includes the required tenant_id.
+  categoryId   String?   @map("category_id") @db.Uuid
+  unitId       String    @map("unit_id") @db.Uuid
+  barcode      String?
+  description  String?
+  reorderLevel Decimal?  @map("reorder_level") @db.Decimal(19, 4)
+  archivedAt   DateTime? @map("archived_at") @db.Timestamptz(6)
+  createdAt    DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  createdBy    String?   @map("created_by") @db.Uuid
+  updatedAt    DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  updatedBy    String?   @map("updated_by") @db.Uuid
+  version      Int       @default(1)
+
+  unit     Unit           @relation(fields: [tenantId, unitId], references: [tenantId, id])
+  moves    StockMove[]
+  balances StockBalance[]
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, code])
+  @@index([tenantId, name, id])
+  @@index([tenantId, categoryId])
+  @@index([tenantId, unitId])
+  @@index([tenantId, barcode])
+  @@map("items")
+  @@schema("app")
+}
+
+model Warehouse {
+  id         String    @id @default(uuid(7)) @db.Uuid
+  tenantId   String    @map("tenant_id") @db.Uuid
+  code       String
+  name       String
+  type       String    @default("warehouse")
+  /// Same-tenant reference: composite FK written in SQL (migration budget_setup_inventory), not a Prisma relation, because Prisma cannot model an optional reference whose key includes the required tenant_id.
+  branchId   String?   @map("branch_id") @db.Uuid
+  archivedAt DateTime? @map("archived_at") @db.Timestamptz(6)
+  createdAt  DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  createdBy  String?   @map("created_by") @db.Uuid
+  updatedAt  DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  updatedBy  String?   @map("updated_by") @db.Uuid
+  version    Int       @default(1)
+
+  moves    StockMove[]
+  balances StockBalance[]
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, code])
+  @@index([tenantId, branchId])
+  @@map("warehouses")
+  @@schema("app")
+}
+
+/// The stock ledger (append-only): one row per item and warehouse of a receipt or an issue.
+model StockMove {
+  id          String   @id @default(uuid(7)) @db.Uuid
+  tenantId    String   @map("tenant_id") @db.Uuid
+  /// Groups the lines of one receipt or issue; documents of their own come with transfers.
+  documentId  String   @map("document_id") @db.Uuid
+  kind        String
+  itemId      String   @map("item_id") @db.Uuid
+  warehouseId String   @map("warehouse_id") @db.Uuid
+  /// Positive for receipts, negative for issues.
+  quantity    Decimal  @db.Decimal(19, 4)
+  unitCost    Decimal  @map("unit_cost") @db.Decimal(19, 4)
+  reference   String?
+  note        String?
+  movedAt     DateTime @default(now()) @map("moved_at") @db.Timestamptz(6)
+  createdBy   String?  @map("created_by") @db.Uuid
+
+  item      Item      @relation(fields: [tenantId, itemId], references: [tenantId, id])
+  warehouse Warehouse @relation(fields: [tenantId, warehouseId], references: [tenantId, id])
+
+  @@unique([tenantId, id])
+  @@index([tenantId, itemId, movedAt])
+  @@index([tenantId, warehouseId, movedAt])
+  @@index([tenantId, documentId])
+  @@map("stock_moves")
+  @@schema("app")
+}
+
+/// Stock on hand per item and warehouse at weighted average cost; never below zero.
+model StockBalance {
+  tenantId    String   @map("tenant_id") @db.Uuid
+  itemId      String   @map("item_id") @db.Uuid
+  warehouseId String   @map("warehouse_id") @db.Uuid
+  quantity    Decimal  @default(0) @db.Decimal(19, 4)
+  averageCost Decimal  @default(0) @map("average_cost") @db.Decimal(19, 4)
+  updatedAt   DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  item      Item      @relation(fields: [tenantId, itemId], references: [tenantId, id])
+  warehouse Warehouse @relation(fields: [tenantId, warehouseId], references: [tenantId, id])
+
+  @@id([tenantId, itemId, warehouseId])
+  @@index([tenantId, warehouseId])
+  @@map("stock_balances")
   @@schema("app")
 }
 
