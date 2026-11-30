@@ -91,6 +91,17 @@ async function company(
   });
 }
 
+/**
+ * Business features the test company has so testers can try them: Budget setup (with the
+ * General Ledger it needs) and Inventory stock with its cost prices. Core services are always on.
+ */
+export const TESTER_FEATURES = [
+  'finance.core',
+  'finance.budgets',
+  'inventory.stock',
+  'inventory.valuation',
+] as const;
+
 export type TesterInput = { email: string; name?: string; company?: string };
 
 /**
@@ -134,6 +145,17 @@ export async function seedTester(
     });
 
   const { tenantId, ownerRole } = await company(db, companyName);
+  await db.tenantEntitlement.createMany({
+    data: TESTER_FEATURES.map((featureKey) => ({
+      tenantId,
+      featureKey,
+      state: 'on',
+      source: 'template',
+      reason: 'Test server company',
+      changedBy: user.id,
+    })),
+    skipDuplicates: true,
+  });
   await db.$transaction(async (tx) => {
     await tx.$executeRaw`SELECT set_config('app.tenant_id', ${tenantId}, true)`;
     await tx.$executeRaw`

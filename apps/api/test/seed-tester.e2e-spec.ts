@@ -1,6 +1,12 @@
 import { createPrismaClient, type PrismaClient } from '@erp/db';
 import request from 'supertest';
-import { generatedPassword, seedTester, slugOf, testerSeedAllowed } from '../src/cli/seed-tester';
+import {
+  generatedPassword,
+  seedTester,
+  slugOf,
+  TESTER_FEATURES,
+  testerSeedAllowed,
+} from '../src/cli/seed-tester';
 import { singleFactorOk } from '../src/modules/auth/passwords';
 import { startAuthEnv, stopAuthEnv, type AuthEnv } from './support/auth-env';
 
@@ -62,6 +68,10 @@ describe('a tester', () => {
       .expect(200);
     expect(access.body).toMatchObject({ is_owner: true, tenant: { status: 'active' } });
     expect(access.body.permissions['core.parties.create']).toBeDefined();
+    // Budget setup and Inventory are on for the test company, so the Owner holds them.
+    expect(access.body.permissions['finance.budget_proposals.submit']).toBeDefined();
+    expect(access.body.permissions['inventory.stock.receive']).toBeDefined();
+    expect(access.body.permissions['inventory.costs.view']).toBeDefined();
     await request(env.app.getHttpServer())
       .post('/api/v1/parties')
       .set('Authorization', `Bearer ${token}`)
@@ -77,10 +87,18 @@ describe('a tester', () => {
     expect((await login(email, again.password).expect(401)).body.code).toBe('invalid_credentials');
     await login(email, second.password).expect(200);
     expect(second.tenantId).toBe(again.tenantId);
-    const counts = await db.$queryRaw<{ tenants: bigint; roles: bigint; memberships: bigint }[]>`
+    const counts = await db.$queryRaw<
+      { tenants: bigint; roles: bigint; memberships: bigint; features: bigint }[]
+    >`
       SELECT (SELECT count(*) FROM platform.tenants WHERE slug = 'erp-test-company') AS tenants,
              (SELECT count(*) FROM app.roles WHERE tenant_id = ${second.tenantId}::uuid AND key = 'owner') AS roles,
-             (SELECT count(*) FROM app.memberships WHERE tenant_id = ${second.tenantId}::uuid) AS memberships`;
-    expect(counts[0]).toEqual({ tenants: before[0]!.n, roles: 1n, memberships: 1n });
+             (SELECT count(*) FROM app.memberships WHERE tenant_id = ${second.tenantId}::uuid) AS memberships,
+             (SELECT count(*) FROM platform.tenant_entitlements WHERE tenant_id = ${second.tenantId}::uuid) AS features`;
+    expect(counts[0]).toEqual({
+      tenants: before[0]!.n,
+      roles: 1n,
+      memberships: 1n,
+      features: BigInt(TESTER_FEATURES.length),
+    });
   }, 30_000);
 });
