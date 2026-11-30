@@ -48,7 +48,26 @@ export const finance = defineModule({
     tax: feature({ name: 'Taxes', release: 'R1' }),
     multicurrency: feature({ name: 'Multi-currency', release: 'R2' }),
     dimensions: feature({ name: 'Dimensions', release: 'R1' }),
-    budgets: feature({ name: 'Budgets', release: 'R1' }),
+    budgets: feature({
+      name: 'Budgets',
+      release: 'R1',
+      // Budget setup: budget heads, the departments' yearly proposals and the annual budget.
+      resources: {
+        budget_heads: actions(['view', 'create', 'update', 'delete']),
+        budget_proposals: actions([
+          'view',
+          'create',
+          'update',
+          'delete',
+          'submit',
+          'approve',
+          'reject',
+          'export',
+        ]),
+        annual_budgets: actions(['view', 'create', 'submit', 'approve', 'reject']),
+      },
+      menu: [{ path: '/budgets', label: 'nav.budgets', requires: 'finance.budget_proposals.view' }],
+    }),
     assets: feature({ name: 'Fixed Assets', release: 'R2' }),
     close: feature({ name: 'Period Close', release: 'R1' }),
     consolidation: feature({
@@ -137,6 +156,9 @@ export const inventory = defineModule({
       release: 'R1',
       resources: {
         items: actions(['view', 'create', 'update']),
+        units: actions(['view', 'create', 'update']),
+        categories: actions(['view', 'create', 'update']),
+        warehouses: actions(['view', 'create', 'update']),
         stock: actions(['view'], { special: ['receive', 'issue'] }),
       },
     }),
