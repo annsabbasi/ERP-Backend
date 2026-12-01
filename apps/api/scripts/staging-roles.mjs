@@ -19,8 +19,31 @@ const ROLES = [
 
 const url = new URL(process.env.DIRECT_URL ?? '');
 url.searchParams.delete('schema');
-const client = new pg.Client({ connectionString: url.toString() });
-await client.connect();
+
+// The test server's database sleeps when idle (Railway Free plan) and takes a while to wake, so
+// the first attempts time out or are refused: keep trying for up to three minutes.
+async function connected() {
+  const deadline = Date.now() + 180_000;
+  for (let attempt = 1; ; attempt++) {
+    const client = new pg.Client({
+      connectionString: url.toString(),
+      connectionTimeoutMillis: 10_000,
+    });
+    try {
+      await client.connect();
+      return client;
+    } catch (error) {
+      await client.end().catch(() => undefined);
+      if (Date.now() > deadline) throw error;
+      console.log(
+        `staging-roles: database not ready (attempt ${attempt}: ${error.code ?? error.message}); retrying`,
+      );
+      await new Promise((resolve) => setTimeout(resolve, 5_000));
+    }
+  }
+}
+
+const client = await connected();
 try {
   for (const [role, variable, attributes] of ROLES) {
     const password = process.env[variable];
