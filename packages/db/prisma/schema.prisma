@@ -1089,6 +1089,7 @@ model Party {
   roles           PartyRole[]
   contacts        PartyContact[]
   addresses       PartyAddress[]
+  catalogNumbers  SupplierCatalogNumber[]
   customerProfile CustomerProfile?
   supplierProfile SupplierProfile?
 
@@ -1262,6 +1263,7 @@ model BudgetHead {
 
   proposalLines BudgetProposalLine[]
   annualLines   AnnualBudgetLine[]
+  scenarioLines BudgetScenarioLine[]
 
   @@unique([tenantId, id])
   @@unique([tenantId, code])
@@ -1379,6 +1381,90 @@ model AnnualBudgetLine {
 
 // ─────────────────────────────── app: inventory (inventory.stock, Part 06 §6.6) ───────────────────────────────
 
+/// Spreads a yearly amount over the twelve months of the fiscal year (July first).
+model BudgetDistributionMethod {
+  id          String    @id @default(uuid(7)) @db.Uuid
+  tenantId    String    @map("tenant_id") @db.Uuid
+  code        String
+  name        String
+  /// Twelve percentages in fiscal order (July to June) that add up to 100.
+  ratios      Decimal[] @db.Decimal(7, 4)
+  description String?
+  archivedAt  DateTime? @map("archived_at") @db.Timestamptz(6)
+  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  createdBy   String?   @map("created_by") @db.Uuid
+  updatedAt   DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  updatedBy   String?   @map("updated_by") @db.Uuid
+  version     Int       @default(1)
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, code])
+  @@map("budget_distribution_methods")
+  @@schema("app")
+}
+
+/// One version of a fiscal year's budget (main, optimistic, revised and so on).
+model BudgetScenario {
+  id         String    @id @default(uuid(7)) @db.Uuid
+  tenantId   String    @map("tenant_id") @db.Uuid
+  code       String
+  name       String
+  fiscalYear Int       @map("fiscal_year")
+  /// Same-tenant reference: composite FK written in SQL (migration budget_scenarios_item_master), not a Prisma relation, because Prisma cannot model an optional reference whose key includes the required tenant_id.
+  basedOnId  String?   @map("based_on_id") @db.Uuid
+  /// Percentage of the scenario it was copied from (110 = 10% more).
+  ratio      Decimal   @default(100) @db.Decimal(7, 4)
+  isMain     Boolean   @default(false) @map("is_main")
+  notes      String?
+  total      Decimal   @default(0) @db.Decimal(19, 4)
+  archivedAt DateTime? @map("archived_at") @db.Timestamptz(6)
+  createdAt  DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  createdBy  String?   @map("created_by") @db.Uuid
+  updatedAt  DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  updatedBy  String?   @map("updated_by") @db.Uuid
+  version    Int       @default(1)
+
+  lines BudgetScenarioLine[]
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, code])
+  @@index([tenantId, fiscalYear])
+  @@index([tenantId, basedOnId])
+  @@map("budget_scenarios")
+  @@schema("app")
+}
+
+/// A scenario's yearly amount for a budget head (and department, cost centre), with its months.
+model BudgetScenarioLine {
+  id                   String    @id @default(uuid(7)) @db.Uuid
+  tenantId             String    @map("tenant_id") @db.Uuid
+  scenarioId           String    @map("scenario_id") @db.Uuid
+  budgetHeadId         String    @map("budget_head_id") @db.Uuid
+  /// Same-tenant reference: composite FK written in SQL (migration budget_scenarios_item_master), not a Prisma relation, because Prisma cannot model an optional reference whose key includes the required tenant_id.
+  departmentId         String?   @map("department_id") @db.Uuid
+  /// Same-tenant reference: composite FK written in SQL (migration budget_scenarios_item_master), not a Prisma relation, because Prisma cannot model an optional reference whose key includes the required tenant_id.
+  costCentreId         String?   @map("cost_centre_id") @db.Uuid
+  /// Same-tenant reference: composite FK written in SQL (migration budget_scenarios_item_master), not a Prisma relation, because Prisma cannot model an optional reference whose key includes the required tenant_id.
+  distributionMethodId String?   @map("distribution_method_id") @db.Uuid
+  amount               Decimal   @db.Decimal(19, 4)
+  /// Twelve monthly amounts in fiscal order that add up to amount.
+  months               Decimal[] @db.Decimal(19, 4)
+  notes                String?
+  sortOrder            Int       @default(0) @map("sort_order")
+
+  scenario   BudgetScenario @relation(fields: [tenantId, scenarioId], references: [tenantId, id], onDelete: Cascade)
+  budgetHead BudgetHead     @relation(fields: [tenantId, budgetHeadId], references: [tenantId, id])
+
+  @@unique([tenantId, id])
+  @@index([tenantId, scenarioId])
+  @@index([tenantId, budgetHeadId])
+  @@index([tenantId, departmentId])
+  @@index([tenantId, costCentreId])
+  @@index([tenantId, distributionMethodId])
+  @@map("budget_scenario_lines")
+  @@schema("app")
+}
+
 model Unit {
   id         String    @id @default(uuid(7)) @db.Uuid
   tenantId   String    @map("tenant_id") @db.Uuid
@@ -1392,7 +1478,8 @@ model Unit {
   updatedBy  String?   @map("updated_by") @db.Uuid
   version    Int       @default(1)
 
-  items Item[]
+  items     Item[]
+  itemUnits ItemUnit[]
 
   @@unique([tenantId, id])
   @@unique([tenantId, code])
@@ -1422,35 +1509,147 @@ model ItemCategory {
 }
 
 model Item {
-  id           String    @id @default(uuid(7)) @db.Uuid
-  tenantId     String    @map("tenant_id") @db.Uuid
-  code         String
-  name         String
-  type         String
+  id                  String    @id @default(uuid(7)) @db.Uuid
+  tenantId            String    @map("tenant_id") @db.Uuid
+  code                String
+  name                String
+  type                String
   /// Same-tenant reference: composite FK written in SQL (migration budget_setup_inventory), not a Prisma relation, because Prisma cannot model an optional reference whose key includes the required tenant_id.
-  categoryId   String?   @map("category_id") @db.Uuid
-  unitId       String    @map("unit_id") @db.Uuid
-  barcode      String?
-  description  String?
-  reorderLevel Decimal?  @map("reorder_level") @db.Decimal(19, 4)
-  archivedAt   DateTime? @map("archived_at") @db.Timestamptz(6)
-  createdAt    DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
-  createdBy    String?   @map("created_by") @db.Uuid
-  updatedAt    DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
-  updatedBy    String?   @map("updated_by") @db.Uuid
-  version      Int       @default(1)
+  categoryId          String?   @map("category_id") @db.Uuid
+  unitId              String    @map("unit_id") @db.Uuid
+  otherName           String?   @map("other_name")
+  /// active, or inactive: kept but not received or issued.
+  status              String    @default("active")
+  manufacturer        String?
+  /// Same-tenant reference: composite FK written in SQL (migration budget_scenarios_item_master), not a Prisma relation, because Prisma cannot model an optional reference whose key includes the required tenant_id.
+  purchaseUnitId      String?   @map("purchase_unit_id") @db.Uuid
+  /// Same-tenant reference: composite FK written in SQL (migration budget_scenarios_item_master), not a Prisma relation, because Prisma cannot model an optional reference whose key includes the required tenant_id.
+  salesUnitId         String?   @map("sales_unit_id") @db.Uuid
+  /// Same-tenant reference: composite FK written in SQL (migration budget_scenarios_item_master), not a Prisma relation, because Prisma cannot model an optional reference whose key includes the required tenant_id.
+  preferredSupplierId String?   @map("preferred_supplier_id") @db.Uuid
+  /// Default purchase price per base unit (sensitive, inventory.costs.view).
+  purchasePrice       Decimal?  @map("purchase_price") @db.Decimal(19, 4)
+  /// Default selling price per base unit.
+  salesPrice          Decimal?  @map("sales_price") @db.Decimal(19, 4)
+  weightKg            Decimal?  @map("weight_kg") @db.Decimal(12, 4)
+  description         String?
+  reorderLevel        Decimal?  @map("reorder_level") @db.Decimal(19, 4)
+  archivedAt          DateTime? @map("archived_at") @db.Timestamptz(6)
+  createdAt           DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  createdBy           String?   @map("created_by") @db.Uuid
+  updatedAt           DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  updatedBy           String?   @map("updated_by") @db.Uuid
+  version             Int       @default(1)
 
-  unit     Unit           @relation(fields: [tenantId, unitId], references: [tenantId, id])
-  moves    StockMove[]
-  balances StockBalance[]
+  unit            Unit                    @relation(fields: [tenantId, unitId], references: [tenantId, id])
+  moves           StockMove[]
+  balances        StockBalance[]
+  units           ItemUnit[]
+  barcodes        ItemBarcode[]
+  warehouseLevels ItemWarehouse[]
+  alternatives    ItemAlternative[]       @relation("ItemAlternatives")
+  alternativeOf   ItemAlternative[]       @relation("AlternativeItem")
+  catalogNumbers  SupplierCatalogNumber[]
 
   @@unique([tenantId, id])
   @@unique([tenantId, code])
   @@index([tenantId, name, id])
   @@index([tenantId, categoryId])
   @@index([tenantId, unitId])
-  @@index([tenantId, barcode])
+  @@index([tenantId, purchaseUnitId])
+  @@index([tenantId, salesUnitId])
+  @@index([tenantId, preferredSupplierId])
   @@map("items")
+  @@schema("app")
+}
+
+/// Another unit an item is counted in, as so many base units (a box of 12, a 25 kg bag).
+model ItemUnit {
+  tenantId String  @map("tenant_id") @db.Uuid
+  itemId   String  @map("item_id") @db.Uuid
+  unitId   String  @map("unit_id") @db.Uuid
+  factor   Decimal @db.Decimal(19, 6)
+
+  item Item @relation(fields: [tenantId, itemId], references: [tenantId, id], onDelete: Cascade)
+  unit Unit @relation(fields: [tenantId, unitId], references: [tenantId, id])
+
+  @@id([tenantId, itemId, unitId])
+  @@index([tenantId, unitId])
+  @@map("item_units")
+  @@schema("app")
+}
+
+/// A barcode of an item, unique in the company; with a unit when it is printed on a pack.
+model ItemBarcode {
+  id       String  @id @default(uuid(7)) @db.Uuid
+  tenantId String  @map("tenant_id") @db.Uuid
+  itemId   String  @map("item_id") @db.Uuid
+  barcode  String
+  /// Same-tenant reference: composite FK written in SQL (migration budget_scenarios_item_master), not a Prisma relation, because Prisma cannot model an optional reference whose key includes the required tenant_id.
+  unitId   String? @map("unit_id") @db.Uuid
+
+  item Item @relation(fields: [tenantId, itemId], references: [tenantId, id], onDelete: Cascade)
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, barcode])
+  @@index([tenantId, itemId])
+  @@index([tenantId, unitId])
+  @@map("item_barcodes")
+  @@schema("app")
+}
+
+/// Stock levels of an item in one warehouse (inventory.reorder): minimum, maximum, reorder point.
+model ItemWarehouse {
+  tenantId     String   @map("tenant_id") @db.Uuid
+  itemId       String   @map("item_id") @db.Uuid
+  warehouseId  String   @map("warehouse_id") @db.Uuid
+  minQty       Decimal? @map("min_qty") @db.Decimal(19, 4)
+  maxQty       Decimal? @map("max_qty") @db.Decimal(19, 4)
+  reorderPoint Decimal? @map("reorder_point") @db.Decimal(19, 4)
+
+  item      Item      @relation(fields: [tenantId, itemId], references: [tenantId, id], onDelete: Cascade)
+  warehouse Warehouse @relation(fields: [tenantId, warehouseId], references: [tenantId, id])
+
+  @@id([tenantId, itemId, warehouseId])
+  @@index([tenantId, warehouseId])
+  @@map("item_warehouses")
+  @@schema("app")
+}
+
+/// An item that can stand in for another, with how well it matches.
+model ItemAlternative {
+  tenantId      String  @map("tenant_id") @db.Uuid
+  itemId        String  @map("item_id") @db.Uuid
+  alternativeId String  @map("alternative_id") @db.Uuid
+  matchPct      Int     @default(100) @map("match_pct")
+  remarks       String?
+
+  item        Item @relation("ItemAlternatives", fields: [tenantId, itemId], references: [tenantId, id], onDelete: Cascade)
+  alternative Item @relation("AlternativeItem", fields: [tenantId, alternativeId], references: [tenantId, id], onDelete: Cascade)
+
+  @@id([tenantId, itemId, alternativeId])
+  @@index([tenantId, alternativeId])
+  @@map("item_alternatives")
+  @@schema("app")
+}
+
+/// A supplier's own number for an item (business partner catalog number).
+model SupplierCatalogNumber {
+  id            String  @id @default(uuid(7)) @db.Uuid
+  tenantId      String  @map("tenant_id") @db.Uuid
+  supplierId    String  @map("supplier_id") @db.Uuid
+  itemId        String  @map("item_id") @db.Uuid
+  catalogNumber String  @map("catalog_number")
+  description   String?
+
+  supplier Party @relation(fields: [tenantId, supplierId], references: [tenantId, id], onDelete: Cascade)
+  item     Item  @relation(fields: [tenantId, itemId], references: [tenantId, id], onDelete: Cascade)
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, supplierId, itemId])
+  @@unique([tenantId, supplierId, catalogNumber])
+  @@index([tenantId, itemId])
+  @@map("supplier_catalog_numbers")
   @@schema("app")
 }
 
@@ -1469,8 +1668,9 @@ model Warehouse {
   updatedBy  String?   @map("updated_by") @db.Uuid
   version    Int       @default(1)
 
-  moves    StockMove[]
-  balances StockBalance[]
+  moves      StockMove[]
+  balances   StockBalance[]
+  itemLevels ItemWarehouse[]
 
   @@unique([tenantId, id])
   @@unique([tenantId, code])

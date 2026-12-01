@@ -104,6 +104,34 @@ const REFERENCES = [
   },
   { table: 'app.items', column: 'category_id', target: 'app.item_categories', row: 'itemId' },
   { table: 'app.warehouses', column: 'branch_id', target: 'app.branches', row: 'warehouseId' },
+  {
+    table: 'app.budget_scenarios',
+    column: 'based_on_id',
+    target: 'app.budget_scenarios',
+    row: 'budgetScenarioId',
+  },
+  {
+    table: 'app.budget_scenario_lines',
+    column: 'department_id',
+    target: 'app.departments',
+    row: 'budgetScenarioLineId',
+  },
+  {
+    table: 'app.budget_scenario_lines',
+    column: 'cost_centre_id',
+    target: 'app.cost_centres',
+    row: 'budgetScenarioLineId',
+  },
+  {
+    table: 'app.budget_scenario_lines',
+    column: 'distribution_method_id',
+    target: 'app.budget_distribution_methods',
+    row: 'budgetScenarioLineId',
+  },
+  { table: 'app.items', column: 'purchase_unit_id', target: 'app.units', row: 'itemId' },
+  { table: 'app.items', column: 'sales_unit_id', target: 'app.units', row: 'itemId' },
+  { table: 'app.items', column: 'preferred_supplier_id', target: 'app.parties', row: 'itemId' },
+  { table: 'app.item_barcodes', column: 'unit_id', target: 'app.units', row: 'itemBarcodeId' },
 ] as const satisfies readonly { row: keyof TenantFixture; [k: string]: string }[];
 
 /** Required references whose rows go with the row they point at (ON DELETE CASCADE). */
@@ -179,6 +207,19 @@ async function freshTarget(target: string, f: TenantFixture): Promise<string> {
     ],
     'app.item_categories': [
       `INSERT INTO app.item_categories (id, tenant_id, code, name) VALUES ($1, $2, $3, 'Spare')`,
+      [id, f.tenantId, code],
+    ],
+    'app.units': [
+      `INSERT INTO app.units (id, tenant_id, code, name) VALUES ($1, $2, $3, 'Spare')`,
+      [id, f.tenantId, code],
+    ],
+    'app.budget_scenarios': [
+      `INSERT INTO app.budget_scenarios (id, tenant_id, code, name, fiscal_year) VALUES ($1, $2, $3, 'Spare', 2026)`,
+      [id, f.tenantId, code],
+    ],
+    'app.budget_distribution_methods': [
+      `INSERT INTO app.budget_distribution_methods (id, tenant_id, code, name, ratios)
+       VALUES ($1, $2, $3, 'Spare', '{10,10,10,10,10,10,10,10,5,5,5,5}')`,
       [id, f.tenantId, code],
     ],
   };

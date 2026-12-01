@@ -41,6 +41,14 @@ export const TENANT_TABLES: Readonly<Record<string, string>> = {
   'app.warehouses': 'Warehouse',
   'app.stock_moves': 'StockMove',
   'app.stock_balances': 'StockBalance',
+  'app.budget_distribution_methods': 'BudgetDistributionMethod',
+  'app.budget_scenarios': 'BudgetScenario',
+  'app.budget_scenario_lines': 'BudgetScenarioLine',
+  'app.item_units': 'ItemUnit',
+  'app.item_barcodes': 'ItemBarcode',
+  'app.item_warehouses': 'ItemWarehouse',
+  'app.item_alternatives': 'ItemAlternative',
+  'app.supplier_catalog_numbers': 'SupplierCatalogNumber',
   'identity.invitations': 'Invitation',
 };
 
@@ -71,6 +79,12 @@ export type TenantFixture = {
   itemId: string;
   warehouseId: string;
   stockMoveId: string;
+  budgetDistributionMethodId: string;
+  budgetScenarioId: string;
+  budgetScenarioLineId: string;
+  alternativeItemId: string;
+  itemBarcodeId: string;
+  supplierCatalogNumberId: string;
   invitationId: string;
   invitationTokenHash: string;
 };
@@ -119,6 +133,12 @@ export async function createTenantWithData(
     itemId: uuidv7(),
     warehouseId: uuidv7(),
     stockMoveId: uuidv7(),
+    budgetDistributionMethodId: uuidv7(),
+    budgetScenarioId: uuidv7(),
+    budgetScenarioLineId: uuidv7(),
+    alternativeItemId: uuidv7(),
+    itemBarcodeId: uuidv7(),
+    supplierCatalogNumberId: uuidv7(),
     invitationId: uuidv7(),
     invitationTokenHash: `${label}-${uuidv7()}`.padEnd(64, '0').slice(0, 64),
   };
@@ -275,6 +295,60 @@ export async function createTenantWithData(
   await q(
     `INSERT INTO app.stock_balances (tenant_id, item_id, warehouse_id, quantity, average_cost) VALUES ($1, $2, $3, 5, 10)`,
     [t, f.itemId, f.warehouseId],
+  );
+  await q(
+    `INSERT INTO app.budget_distribution_methods (id, tenant_id, code, name, ratios)
+     VALUES ($1, $2, 'EID', 'Eid heavy', '{8,8,8,8,8,8,8,8,8,8,10,10}')`,
+    [f.budgetDistributionMethodId, t],
+  );
+  await q(
+    `INSERT INTO app.budget_scenarios (id, tenant_id, code, name, fiscal_year, is_main, total)
+     VALUES ($1, $2, 'MAIN-2026', 'Main 2026-27', 2026, true, 1200)`,
+    [f.budgetScenarioId, t],
+  );
+  await q(
+    `INSERT INTO app.budget_scenario_lines (id, tenant_id, scenario_id, budget_head_id, department_id,
+       cost_centre_id, distribution_method_id, amount, months)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, 1200, '{96,96,96,96,96,96,96,96,96,96,120,120}')`,
+    [
+      f.budgetScenarioLineId,
+      t,
+      f.budgetScenarioId,
+      f.budgetHeadId,
+      f.departmentId,
+      f.costCentreId,
+      f.budgetDistributionMethodId,
+    ],
+  );
+  await q(
+    `UPDATE app.items SET purchase_unit_id = $2, sales_unit_id = $2, preferred_supplier_id = $3 WHERE id = $1`,
+    [f.itemId, f.unitId, f.partyId],
+  );
+  await q(
+    `INSERT INTO app.items (id, tenant_id, code, name, type, unit_id) VALUES ($1, $2, 'RICE-B', 'Rice (brown)', 'stock', $3)`,
+    [f.alternativeItemId, t, f.unitId],
+  );
+  await q(
+    `INSERT INTO app.item_units (tenant_id, item_id, unit_id, factor) VALUES ($1, $2, $3, 25)`,
+    [t, f.alternativeItemId, f.unitId],
+  );
+  await q(
+    `INSERT INTO app.item_barcodes (id, tenant_id, item_id, barcode, unit_id) VALUES ($1, $2, $3, '8964000000017', $4)`,
+    [f.itemBarcodeId, t, f.itemId, f.unitId],
+  );
+  await q(
+    `INSERT INTO app.item_warehouses (tenant_id, item_id, warehouse_id, min_qty, max_qty, reorder_point)
+     VALUES ($1, $2, $3, 1, 10, 3)`,
+    [t, f.itemId, f.warehouseId],
+  );
+  await q(
+    `INSERT INTO app.item_alternatives (tenant_id, item_id, alternative_id, match_pct) VALUES ($1, $2, $3, 90)`,
+    [t, f.itemId, f.alternativeItemId],
+  );
+  await q(
+    `INSERT INTO app.supplier_catalog_numbers (id, tenant_id, supplier_id, item_id, catalog_number)
+     VALUES ($1, $2, $3, $4, 'NOOR-RICE-25')`,
+    [f.supplierCatalogNumberId, t, f.partyId, f.itemId],
   );
   await q(
     `INSERT INTO identity.invitations (id, tenant_id, membership_id, email, kind, token_hash, expires_at)
