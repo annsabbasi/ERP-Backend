@@ -65,6 +65,9 @@ export const finance = defineModule({
           'export',
         ]),
         annual_budgets: actions(['view', 'create', 'submit', 'approve', 'reject']),
+        // Scenarios (versions of a year's budget) with their lines, and distribution methods.
+        budget_scenarios: actions(['view', 'create', 'update', 'delete']),
+        distribution_methods: actions(['view', 'create', 'update', 'delete']),
       },
       menu: [{ path: '/budgets', label: 'nav.budgets', requires: 'finance.budget_proposals.view' }],
     }),
@@ -160,6 +163,9 @@ export const inventory = defineModule({
         categories: actions(['view', 'create', 'update']),
         warehouses: actions(['view', 'create', 'update']),
         stock: actions(['view'], { special: ['receive', 'issue'] }),
+        // Item management: alternative items and the suppliers' catalog numbers.
+        alternative_items: actions(['view', 'update']),
+        catalog_numbers: actions(['view', 'update']),
       },
     }),
     transfers: feature({
@@ -187,7 +193,13 @@ export const inventory = defineModule({
       // Sensitive: cost prices, margins and supplier prices (Part 04 §4.9.4).
       resources: { costs: actions(['view']) },
     }),
-    reorder: feature({ name: 'Reorder', release: 'R1', requires: ['inventory.stock'] }),
+    reorder: feature({
+      name: 'Reorder',
+      release: 'R1',
+      requires: ['inventory.stock'],
+      // Reorder suggestions from the stock levels set per item and warehouse.
+      resources: { reorder: actions(['view']) },
+    }),
     batches: feature({ name: 'Batches & Expiry', release: 'R2', requires: ['inventory.stock'] }),
     serials: feature({ name: 'Serial Numbers', release: 'R2', requires: ['inventory.stock'] }),
     variants: feature({ name: 'Variants', release: 'R2', requires: ['inventory.stock'] }),

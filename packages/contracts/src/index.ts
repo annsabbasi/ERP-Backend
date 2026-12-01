@@ -16,4 +16,5 @@ export * from './country-packs';
 export * from './console';
 export * from './parties';
 export * from './budgets';
+export * from './budget-scenarios';
 export * from './inventory';
