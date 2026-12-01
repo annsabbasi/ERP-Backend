@@ -1,11 +1,12 @@
 import { Module } from '@nestjs/common';
 import { Records } from '../../common/records';
-import { InventoryController } from './inventory.controller';
+import { InventoryController, ItemsController } from './inventory.controller';
 import { InventoryService } from './inventory.service';
+import { ItemsService } from './items.service';
 
-/** Inventory, first slice (inventory.stock, Part 06 §6.6). */
+/** Inventory (Part 06 §6.6): masters, item master data, item management and stock. */
 @Module({
-  controllers: [InventoryController],
-  providers: [InventoryService, Records],
+  controllers: [InventoryController, ItemsController],
+  providers: [InventoryService, ItemsService, Records],
 })
 export class InventoryModule {}

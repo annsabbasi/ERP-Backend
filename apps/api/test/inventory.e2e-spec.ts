@@ -213,6 +213,7 @@ describe('masters', () => {
       'FLOUR',
       'OIL',
       'RICE',
+      'RICE-B',
       'SVC',
     ]);
     const services = await api(keeper).get('/inventory/items?type=service').expect(200);
@@ -302,7 +303,7 @@ describe('stock', () => {
       expect.objectContaining({
         field: 'lines.1.quantity',
         code: 'insufficient_stock',
-        message: 'Only 30 on hand in this warehouse',
+        message: 'Only 30 Kilogram on hand in this warehouse',
       }),
     ]);
     // The oil line of the refused issue did not stay behind.

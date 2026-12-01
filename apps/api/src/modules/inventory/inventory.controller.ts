@@ -12,14 +12,22 @@ import {
 } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
 import {
+  AlternativeItemsInputSchema,
+  AlternativeItemsSchema,
+  BarcodeLookupSchema,
+  CatalogNumberQuerySchema,
+  CatalogNumbersSchema,
   ItemCategoriesSchema,
   ItemCategoryInputSchema,
   ItemCategorySchema,
+  ItemDetailSchema,
   ItemInputSchema,
   ItemListQuerySchema,
   ItemPageSchema,
-  ItemSchema,
   MasterListQuerySchema,
+  ReorderQuerySchema,
+  ReorderSuggestionsSchema,
+  SupplierCatalogInputSchema,
   StockBalancesSchema,
   StockIssueSchema,
   StockMovesSchema,
@@ -40,9 +48,11 @@ import { ApiZodResponse } from '../../common/openapi';
 import { ZodValidationPipe } from '../../common/zod-validation.pipe';
 import { RequirePermission } from '../access/access.decorators';
 import { InventoryService } from './inventory.service';
+import { ItemsService } from './items.service';
 
-// Inventory API, first slice (inventory.stock, Part 06 §6.6): /inventory/units, /categories,
-// /items, /warehouses and /inventory/stock (on hand, ledger, receipts, issues).
+// Inventory API (Part 06 §6.6): /inventory/units, /categories, /warehouses and /inventory/stock
+// (on hand, ledger, receipts, issues); the item master data at /inventory/items; item management
+// (alternative items, supplier catalog numbers, barcode look-up, reorder suggestions).
 
 const pipe = <T extends z.ZodType>(schema: T) => new ZodValidationPipe(schema);
 type ListQuery = z.output<typeof MasterListQuerySchema>;
@@ -147,43 +157,6 @@ export class InventoryController {
     return tagged(response, await this.inventory.saveWarehouse(id, ifMatch, body));
   }
 
-  // items
-  @Get('items')
-  @RequirePermission('inventory.items.view')
-  @ApiZodResponse(200, ItemPageSchema, 'Items by code, with stock on hand')
-  items(@Query(pipe(ItemListQuerySchema)) query: z.output<typeof ItemListQuerySchema>) {
-    return this.inventory.items(query);
-  }
-
-  @Post('items')
-  @RequirePermission('inventory.items.create')
-  @ApiZodResponse(201, ItemSchema, 'Created')
-  async createItem(
-    @Body(pipe(ItemInputSchema)) body: z.output<typeof ItemInputSchema>,
-    @Res({ passthrough: true }) response: Response,
-  ) {
-    return tagged(response, await this.inventory.saveItem(null, undefined, body));
-  }
-
-  @Get('items/:id')
-  @RequirePermission('inventory.items.view')
-  @ApiZodResponse(200, ItemSchema, 'The item with stock on hand')
-  async item(@Param('id') id: string, @Res({ passthrough: true }) response: Response) {
-    return tagged(response, await this.inventory.item(id));
-  }
-
-  @Put('items/:id')
-  @RequirePermission('inventory.items.update')
-  @ApiZodResponse(200, ItemSchema, 'Saved (If-Match)')
-  async updateItem(
-    @Param('id') id: string,
-    @Headers('if-match') ifMatch: string | undefined,
-    @Body(pipe(ItemInputSchema)) body: z.output<typeof ItemInputSchema>,
-    @Res({ passthrough: true }) response: Response,
-  ) {
-    return tagged(response, await this.inventory.saveItem(id, ifMatch, body));
-  }
-
   @Post('units/:id/archive')
   @HttpCode(200)
   @RequirePermission('inventory.units.update')
@@ -250,28 +223,6 @@ export class InventoryController {
     return tagged(response, await this.inventory.archived('warehouse', id, ifMatch, false));
   }
 
-  @Post('items/:id/archive')
-  @HttpCode(200)
-  @RequirePermission('inventory.items.update')
-  async archiveItem(
-    @Param('id') id: string,
-    @Headers('if-match') ifMatch: string | undefined,
-    @Res({ passthrough: true }) response: Response,
-  ) {
-    return tagged(response, await this.inventory.archived('item', id, ifMatch, true));
-  }
-
-  @Post('items/:id/restore')
-  @HttpCode(200)
-  @RequirePermission('inventory.items.update')
-  async restoreItem(
-    @Param('id') id: string,
-    @Headers('if-match') ifMatch: string | undefined,
-    @Res({ passthrough: true }) response: Response,
-  ) {
-    return tagged(response, await this.inventory.archived('item', id, ifMatch, false));
-  }
-
   // stock
   @Get('stock')
   @RequirePermission('inventory.stock.view')
@@ -299,5 +250,123 @@ export class InventoryController {
   @ApiZodResponse(201, StockPostedSchema, 'Issued at average cost; refused beyond what is on hand')
   issue(@Body(pipe(StockIssueSchema)) body: z.output<typeof StockIssueSchema>) {
     return this.inventory.issue(body);
+  }
+}
+
+@ApiTags('inventory')
+@Controller('inventory')
+export class ItemsController {
+  constructor(private readonly items: ItemsService) {}
+
+  // item master data
+  @Get('items')
+  @RequirePermission('inventory.items.view')
+  @ApiZodResponse(200, ItemPageSchema, 'Items by code, with stock on hand')
+  list(@Query(pipe(ItemListQuerySchema)) query: z.output<typeof ItemListQuerySchema>) {
+    return this.items.items(query);
+  }
+
+  @Post('items')
+  @RequirePermission('inventory.items.create')
+  @ApiZodResponse(201, ItemDetailSchema, 'Created with its units, barcodes and stock levels')
+  async create(
+    @Body(pipe(ItemInputSchema)) body: z.output<typeof ItemInputSchema>,
+    @Res({ passthrough: true }) response: Response,
+  ) {
+    return tagged(response, await this.items.createItem(body));
+  }
+
+  @Get('items/barcode/:barcode')
+  @RequirePermission('inventory.items.view')
+  @ApiZodResponse(200, BarcodeLookupSchema, 'The item of a scanned barcode and its pack unit')
+  barcode(@Param('barcode') barcode: string) {
+    return this.items.barcode(barcode);
+  }
+
+  @Get('items/:id')
+  @RequirePermission('inventory.items.view')
+  @ApiZodResponse(200, ItemDetailSchema, 'The item master record with stock per warehouse')
+  async item(@Param('id') id: string, @Res({ passthrough: true }) response: Response) {
+    return tagged(response, await this.items.item(id));
+  }
+
+  @Put('items/:id')
+  @RequirePermission('inventory.items.update')
+  @ApiZodResponse(200, ItemDetailSchema, 'Saved whole (If-Match)')
+  async update(
+    @Param('id') id: string,
+    @Headers('if-match') ifMatch: string | undefined,
+    @Body(pipe(ItemInputSchema)) body: z.output<typeof ItemInputSchema>,
+    @Res({ passthrough: true }) response: Response,
+  ) {
+    return tagged(response, await this.items.updateItem(id, ifMatch, body));
+  }
+
+  @Post('items/:id/archive')
+  @HttpCode(200)
+  @RequirePermission('inventory.items.update')
+  @ApiZodResponse(200, ItemDetailSchema, 'Archived (If-Match)')
+  async archive(
+    @Param('id') id: string,
+    @Headers('if-match') ifMatch: string | undefined,
+    @Res({ passthrough: true }) response: Response,
+  ) {
+    return tagged(response, await this.items.archiveItem(id, ifMatch, true));
+  }
+
+  @Post('items/:id/restore')
+  @HttpCode(200)
+  @RequirePermission('inventory.items.update')
+  @ApiZodResponse(200, ItemDetailSchema, 'Restored (If-Match)')
+  async restore(
+    @Param('id') id: string,
+    @Headers('if-match') ifMatch: string | undefined,
+    @Res({ passthrough: true }) response: Response,
+  ) {
+    return tagged(response, await this.items.archiveItem(id, ifMatch, false));
+  }
+
+  // item management
+  @Get('items/:id/alternatives')
+  @RequirePermission('inventory.alternative_items.view')
+  @ApiZodResponse(200, AlternativeItemsSchema, 'Items that can stand in for this one')
+  alternatives(@Param('id') id: string) {
+    return this.items.alternatives(id);
+  }
+
+  @Put('items/:id/alternatives')
+  @RequirePermission('inventory.alternative_items.update')
+  @ApiZodResponse(200, AlternativeItemsSchema, 'The alternatives replaced')
+  saveAlternatives(
+    @Param('id') id: string,
+    @Body(pipe(AlternativeItemsInputSchema)) body: z.output<typeof AlternativeItemsInputSchema>,
+  ) {
+    return this.items.saveAlternatives(id, body);
+  }
+
+  @Get('catalog-numbers')
+  @RequirePermission('inventory.catalog_numbers.view')
+  @ApiZodResponse(200, CatalogNumbersSchema, 'Suppliers’ numbers for items')
+  catalogNumbers(
+    @Query(pipe(CatalogNumberQuerySchema)) query: z.output<typeof CatalogNumberQuerySchema>,
+  ) {
+    return this.items.catalogNumbers(query);
+  }
+
+  @Put('catalog-numbers/suppliers/:supplierId')
+  @RequirePermission('inventory.catalog_numbers.update')
+  @ApiZodResponse(200, CatalogNumbersSchema, 'The supplier’s list replaced')
+  saveCatalog(
+    @Param('supplierId') supplierId: string,
+    @Body(pipe(SupplierCatalogInputSchema)) body: z.output<typeof SupplierCatalogInputSchema>,
+  ) {
+    return this.items.saveSupplierCatalog(supplierId, body);
+  }
+
+  @Get('reorder')
+  @RequirePermission('inventory.reorder.view')
+  @ApiZodResponse(200, ReorderSuggestionsSchema, 'What is at or below its reorder point')
+  reorder(@Query(pipe(ReorderQuerySchema)) query: z.output<typeof ReorderQuerySchema>) {
+    return this.items.reorder(query);
   }
 }

@@ -1,8 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import {
   ItemCategoryInputSchema,
-  ItemInputSchema,
-  ItemListQuerySchema,
   MasterListQuerySchema,
   StockIssueSchema,
   StockQuerySchema,
@@ -10,7 +8,6 @@ import {
   UnitInputSchema,
   uuidv7,
   WarehouseInputSchema,
-  type Item,
   type ItemType,
   type StockBalance,
   type StockMove,
@@ -19,7 +16,6 @@ import {
 import { Decimal, Prisma } from '@erp/db';
 import type { z } from 'zod';
 import { assertIfMatch } from '../../common/etag';
-import { decodeCursor, toPage } from '../../common/pagination';
 import { ProblemException } from '../../common/problem';
 import {
   assertId,
@@ -32,24 +28,26 @@ import {
 } from '../../common/records';
 import { DatabaseService } from '../database/database.service';
 
-// Inventory, first slice (inventory.stock, Part 06 §6.6): units, item categories, items,
-// warehouses, and stock receipts and issues at weighted average cost. Balances change in one
-// SQL statement each (never read-then-write), so two cashiers cannot oversell the same stock,
-// and a balance can never go below zero (CHECK). Costs are shown only with inventory.costs.view.
+// Inventory (inventory.stock, Part 06 §6.6): units, item categories, warehouses, and stock
+// receipts and issues at weighted average cost (items live in ItemsService). A line may be in
+// another unit of the item; it is converted to the base unit, in which stock is kept and valued.
+// Balances change in one SQL statement each (never read-then-write), so two cashiers cannot
+// oversell the same stock, and a balance can never go below zero (CHECK). Inactive items are not
+// received or issued. Costs are shown only with inventory.costs.view.
 
 type ListQuery = z.output<typeof MasterListQuerySchema>;
 type UnitInput = z.output<typeof UnitInputSchema>;
 type CategoryInput = z.output<typeof ItemCategoryInputSchema>;
-type ItemInput = z.output<typeof ItemInputSchema>;
 type WarehouseInput = z.output<typeof WarehouseInputSchema>;
-type ItemQuery = z.output<typeof ItemListQuerySchema>;
 type Receipt = z.output<typeof StockReceiptSchema>;
 type Issue = z.output<typeof StockIssueSchema>;
 type StockQuery = z.output<typeof StockQuerySchema>;
 
-type Master = 'unit' | 'itemCategory' | 'warehouse' | 'item';
+type Master = 'unit' | 'itemCategory' | 'warehouse';
+type StockItem = Prisma.ItemGetPayload<{
+  include: { unit: true; units: { include: { unit: true } } };
+}>;
 
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const COSTS = 'inventory.costs.view';
 
 const decimalsOf = (value: string) => (value.split('.')[1] ?? '').length;
@@ -138,7 +136,7 @@ export class InventoryService {
     return (await this.toWarehouses([row as Prisma.WarehouseGetPayload<object>]))[0]!;
   }
 
-  /** Archive (true) or restore (false) a unit, category, warehouse or item. */
+  /** Archive (true) or restore (false) a unit, category or warehouse. */
   async archive(model: Master, id: string, ifMatch: string | undefined, archived: boolean) {
     assertId(id);
     const delegate = this.delegate(model);
@@ -168,76 +166,7 @@ export class InventoryService {
         return (await this.toCategories([row as Prisma.ItemCategoryGetPayload<object>]))[0]!;
       case 'warehouse':
         return (await this.toWarehouses([row as Prisma.WarehouseGetPayload<object>]))[0]!;
-      case 'item':
-        return (await this.toItems([row as Prisma.ItemGetPayload<object>]))[0]!;
     }
-  }
-
-  // ───────────────────────────── items ─────────────────────────────
-
-  async items(query: ItemQuery): Promise<{ data: Item[]; next_cursor: string | null }> {
-    const and: Prisma.ItemWhereInput[] = [
-      { archivedAt: query.archived ? { not: null } : null },
-      search(query.q),
-      query.type ? { type: query.type } : {},
-      query.category_id ? { categoryId: query.category_id } : {},
-    ];
-    if (query.q && /^[0-9A-Za-z-]{4,}$/.test(query.q))
-      and[1] = { OR: [search(query.q), { barcode: query.q }] };
-    if (query.cursor) {
-      const c = decodeCursor(query.cursor);
-      const id = typeof c.id === 'string' && UUID.test(c.id) ? c.id : null;
-      if (!id) throw fieldInvalid('cursor', 'Use the next_cursor value of the previous page');
-      and.push({
-        OR: [{ code: { gt: String(c.code) } }, { code: String(c.code), id: { gt: id } }],
-      });
-    }
-    const rows = await this.db.tx.item.findMany({
-      where: { AND: and },
-      orderBy: [{ code: 'asc' }, { id: 'asc' }],
-      take: query.limit + 1,
-    });
-    const page = toPage(rows, query.limit, (r) => ({ code: r.code, id: r.id }));
-    return { data: await this.toItems(page.data), next_cursor: page.next_cursor };
-  }
-
-  async item(id: string): Promise<Item> {
-    assertId(id);
-    const row = await this.db.tx.item.findUnique({ where: { id } });
-    if (!row) throw new ProblemException('not_found');
-    return (await this.toItems([row]))[0]!;
-  }
-
-  async saveItem(id: string | null, ifMatch: string | undefined, input: ItemInput): Promise<Item> {
-    await this.assertActive('unit', 'unit_id', input.unit_id);
-    if (input.category_id)
-      await this.assertActive('itemCategory', 'category_id', input.category_id);
-    if (id) {
-      const current = await this.db.tx.item.findUnique({ where: { id } });
-      if (
-        current &&
-        current.type !== input.type &&
-        (input.type === 'service') !== (current.type === 'service')
-      ) {
-        const moved = await this.db.tx.stockMove.count({ where: { itemId: id } });
-        if (moved)
-          throw fieldInvalid(
-            'type',
-            'An item with stock movements cannot become or stop being a service',
-          );
-      }
-    }
-    const row = await this.saveMaster('item', id, ifMatch, input.code, {
-      code: input.code,
-      name: input.name,
-      type: input.type,
-      categoryId: input.category_id,
-      unitId: input.unit_id,
-      barcode: input.barcode,
-      description: input.description,
-      reorderLevel: input.reorder_level,
-    });
-    return (await this.toItems([row as Prisma.ItemGetPayload<object>]))[0]!;
   }
 
   // ───────────────────────────── stock ─────────────────────────────
@@ -247,9 +176,9 @@ export class InventoryService {
     const { tenantId, membershipId } = this.records.access();
     await this.assertActive('warehouse', 'warehouse_id', input.warehouse_id);
     const items = await this.stockItems(input.lines.map((l) => l.item_id));
-    this.checkQuantities(input.lines, items);
+    const lines = this.baseLines(input.lines, items);
     const documentId = uuidv7();
-    for (const l of input.lines) {
+    for (const l of lines) {
       await this.db.tx.$executeRaw`
         INSERT INTO app.stock_balances (tenant_id, item_id, warehouse_id, quantity, average_cost, updated_at)
         VALUES (${tenantId}::uuid, ${l.item_id}::uuid, ${input.warehouse_id}::uuid,
@@ -262,7 +191,7 @@ export class InventoryService {
           updated_at = now()`;
     }
     await this.db.tx.stockMove.createMany({
-      data: input.lines.map((l) => ({
+      data: lines.map((l) => ({
         tenantId,
         documentId,
         kind: 'receipt',
@@ -288,10 +217,10 @@ export class InventoryService {
     const { tenantId, membershipId } = this.records.access();
     await this.assertActive('warehouse', 'warehouse_id', input.warehouse_id);
     const items = await this.stockItems(input.lines.map((l) => l.item_id));
-    this.checkQuantities(input.lines, items);
+    const lines = this.baseLines(input.lines, items);
     const documentId = uuidv7();
     const costs: Prisma.Decimal[] = [];
-    for (const [i, l] of input.lines.entries()) {
+    for (const [i, l] of lines.entries()) {
       const taken = await this.db.tx.$queryRaw<{ average_cost: Prisma.Decimal }[]>`
         UPDATE app.stock_balances SET quantity = quantity - ${l.quantity}::numeric, updated_at = now()
         WHERE tenant_id = ${tenantId}::uuid AND item_id = ${l.item_id}::uuid
@@ -302,11 +231,12 @@ export class InventoryService {
           SELECT quantity FROM app.stock_balances
           WHERE item_id = ${l.item_id}::uuid AND warehouse_id = ${input.warehouse_id}::uuid`;
         const onHand = balance ? quantityText(balance.quantity) : '0';
+        const unit = items.get(l.item_id)!.unit.name;
         throw new ProblemException('conflict', 'Not enough stock in this warehouse', {
           errors: [
             {
               field: `lines.${i}.quantity`,
-              message: `Only ${onHand} on hand in this warehouse`,
+              message: `Only ${onHand} ${unit} on hand in this warehouse`,
               code: 'insufficient_stock',
             },
           ],
@@ -315,7 +245,7 @@ export class InventoryService {
       costs.push(taken[0]!.average_cost);
     }
     await this.db.tx.stockMove.createMany({
-      data: input.lines.map((l, i) => ({
+      data: lines.map((l, i) => ({
         tenantId,
         documentId,
         kind: 'issue',
@@ -462,37 +392,66 @@ export class InventoryService {
     if (!found) throw fieldInvalid(field, 'Choose an active record');
   }
 
-  /** The lines' items: active, stock-tracked (not services), with their unit's decimals. */
+  /** The lines' items with their base unit and other units. */
   private async stockItems(ids: string[]) {
     const rows = await this.db.tx.item.findMany({
       where: { id: { in: [...new Set(ids)] } },
-      include: { unit: true },
+      include: { unit: true, units: { include: { unit: true } } },
     });
     return new Map(rows.map((r) => [r.id, r]));
   }
 
-  private checkQuantities(
-    lines: readonly { item_id: string; quantity: string }[],
-    items: Map<string, Prisma.ItemGetPayload<{ include: { unit: true } }>>,
-  ): void {
-    const errors = lines.flatMap((l, i) => {
+  /**
+   * The lines in base units: each item in use, active and kept in stock; a line's unit is the
+   * base unit or one set up on the item; quantities have no more decimals than their unit
+   * allows, in the unit entered and once converted; a cost per entered unit becomes a cost per
+   * base unit (rounded to four decimals).
+   */
+  private baseLines<L extends { item_id: string; unit_id: string | null; quantity: string }>(
+    lines: readonly (L & { unit_cost?: string })[],
+    items: Map<string, StockItem>,
+  ): { item_id: string; quantity: string; unit_cost: string }[] {
+    const errors: { field: string; message: string }[] = [];
+    const out = lines.map((l, i) => {
       const item = items.get(l.item_id);
-      if (!item || item.archivedAt)
-        return [{ field: `lines.${i}.item_id`, message: 'Choose an active item' }];
+      const fail = (field: string, message: string) => {
+        errors.push({ field: `lines.${i}.${field}`, message });
+        return null;
+      };
+      if (!item || item.archivedAt) return fail('item_id', 'Choose an active item');
+      if (item.status !== 'active') return fail('item_id', 'This item is inactive');
       if ((item.type as ItemType) === 'service') {
-        return [{ field: `lines.${i}.item_id`, message: 'Services are not kept in stock' }];
+        return fail('item_id', 'Services are not kept in stock');
       }
-      if (decimalsOf(l.quantity) > item.unit.decimals) {
-        return [
-          {
-            field: `lines.${i}.quantity`,
-            message: `${item.unit.name} allows ${item.unit.decimals} decimal place(s)`,
-          },
-        ];
+      let unit = item.unit;
+      let factor = new Decimal(1);
+      if (l.unit_id && l.unit_id !== item.unitId) {
+        const conversion = item.units.find((u) => u.unitId === l.unit_id);
+        if (!conversion) return fail('unit_id', 'This unit is not set up for the item');
+        unit = conversion.unit;
+        factor = conversion.factor;
       }
-      return [];
+      if (decimalsOf(l.quantity) > unit.decimals) {
+        return fail('quantity', `${unit.name} allows ${unit.decimals} decimal place(s)`);
+      }
+      const base = new Decimal(l.quantity).times(factor);
+      if (base.decimalPlaces() > item.unit.decimals) {
+        return fail(
+          'quantity',
+          `That is ${quantityText(base)} ${item.unit.name}, which allows ${item.unit.decimals} decimal place(s)`,
+        );
+      }
+      return {
+        item_id: l.item_id,
+        quantity: base.toFixed(),
+        unit_cost:
+          l.unit_cost === undefined
+            ? '0'
+            : new Decimal(l.unit_cost).dividedBy(factor).toDecimalPlaces(4).toFixed(),
+      };
     });
     if (errors.length) throw new ProblemException('validation_failed', undefined, { errors });
+    return out as { item_id: string; quantity: string; unit_cost: string }[];
   }
 
   private async toCategories(rows: Prisma.ItemCategoryGetPayload<object>[]) {
@@ -530,43 +489,6 @@ export class InventoryService {
       type: r.type as 'warehouse' | 'store' | 'kitchen' | 'shop',
       branch: r.branchId ? (byId.get(r.branchId) ?? null) : null,
       archived_at: r.archivedAt?.toISOString() ?? null,
-      version: r.version,
-    }));
-  }
-
-  private async toItems(rows: Prisma.ItemGetPayload<object>[]): Promise<Item[]> {
-    const ids = rows.map((r) => r.id);
-    const [units, categories, onHand] = await Promise.all([
-      this.db.tx.unit.findMany({
-        where: { id: { in: [...new Set(rows.map((r) => r.unitId))] } },
-        select: { id: true, code: true, name: true },
-      }),
-      this.db.tx.itemCategory.findMany({
-        where: { id: { in: rows.flatMap((r) => (r.categoryId ? [r.categoryId] : [])) } },
-        select: { id: true, code: true, name: true },
-      }),
-      this.db.tx.stockBalance.groupBy({
-        by: ['itemId'],
-        where: { itemId: { in: ids } },
-        _sum: { quantity: true },
-      }),
-    ]);
-    const unitById = new Map(units.map((u) => [u.id, u]));
-    const categoryById = new Map(categories.map((c) => [c.id, c]));
-    const qtyById = new Map(onHand.map((o) => [o.itemId, o._sum.quantity]));
-    return rows.map((r) => ({
-      id: r.id,
-      code: r.code,
-      name: r.name,
-      type: r.type as ItemType,
-      category: r.categoryId ? (categoryById.get(r.categoryId) ?? null) : null,
-      unit: unitById.get(r.unitId)!,
-      barcode: r.barcode,
-      description: r.description,
-      reorder_level: r.reorderLevel === null ? null : quantityText(r.reorderLevel),
-      on_hand: quantityText(qtyById.get(r.id) ?? new Decimal(0)),
-      archived_at: r.archivedAt?.toISOString() ?? null,
-      updated_at: r.updatedAt.toISOString(),
       version: r.version,
     }));
   }
