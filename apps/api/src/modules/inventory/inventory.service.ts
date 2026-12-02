@@ -6,9 +6,7 @@ import {
   StockQuerySchema,
   StockReceiptSchema,
   UnitInputSchema,
-  uuidv7,
   WarehouseInputSchema,
-  type ItemType,
   type StockBalance,
   type StockMove,
   type StockMoveKind,
@@ -27,6 +25,7 @@ import {
   Records,
 } from '../../common/records';
 import { DatabaseService } from '../database/database.service';
+import { StockLedger } from './stock-ledger';
 
 // Inventory (inventory.stock, Part 06 §6.6): units, item categories, warehouses, and stock
 // receipts and issues at weighted average cost (items live in ItemsService). A line may be in
@@ -44,13 +43,8 @@ type Issue = z.output<typeof StockIssueSchema>;
 type StockQuery = z.output<typeof StockQuerySchema>;
 
 type Master = 'unit' | 'itemCategory' | 'warehouse';
-type StockItem = Prisma.ItemGetPayload<{
-  include: { unit: true; units: { include: { unit: true } } };
-}>;
 
 const COSTS = 'inventory.costs.view';
-
-const decimalsOf = (value: string) => (value.split('.')[1] ?? '').length;
 
 function search(q: string | undefined) {
   return q
@@ -68,6 +62,7 @@ export class InventoryService {
   constructor(
     private readonly db: DatabaseService,
     private readonly records: Records,
+    private readonly ledger: StockLedger,
   ) {}
 
   // ───────────────────────────── units, categories, warehouses ─────────────────────────────
@@ -171,99 +166,114 @@ export class InventoryService {
 
   // ───────────────────────────── stock ─────────────────────────────
 
-  /** Goods in: on hand goes up, the average cost moves towards the receipt's cost. */
+  /** Goods receipt (GR): on hand goes up, the average cost moves towards the receipt's cost. */
   async receive(input: Receipt) {
-    const { tenantId, membershipId } = this.records.access();
-    await this.assertActive('warehouse', 'warehouse_id', input.warehouse_id);
-    const items = await this.stockItems(input.lines.map((l) => l.item_id));
-    const lines = this.baseLines(input.lines, items);
-    const documentId = uuidv7();
+    await this.ledger.assertWarehouse('warehouse_id', input.warehouse_id);
+    const items = await this.ledger.items(input.lines.map((l) => l.item_id));
+    const lines = this.ledger.resolve(input.lines, items);
     for (const l of lines) {
-      await this.db.tx.$executeRaw`
-        INSERT INTO app.stock_balances (tenant_id, item_id, warehouse_id, quantity, average_cost, updated_at)
-        VALUES (${tenantId}::uuid, ${l.item_id}::uuid, ${input.warehouse_id}::uuid,
-                ${l.quantity}::numeric, ${l.unit_cost}::numeric, now())
-        ON CONFLICT (tenant_id, item_id, warehouse_id) DO UPDATE SET
-          average_cost = round((app.stock_balances.quantity * app.stock_balances.average_cost
-                                + EXCLUDED.quantity * EXCLUDED.average_cost)
-                               / (app.stock_balances.quantity + EXCLUDED.quantity), 4),
-          quantity = app.stock_balances.quantity + EXCLUDED.quantity,
-          updated_at = now()`;
+      await this.ledger.into(l.item_id, input.warehouse_id, l.base_quantity, l.unit_cost!);
     }
-    await this.db.tx.stockMove.createMany({
-      data: lines.map((l) => ({
-        tenantId,
-        documentId,
+    const document = await this.ledger.document(
+      {
         kind: 'receipt',
-        itemId: l.item_id,
+        status: 'posted',
         warehouseId: input.warehouse_id,
-        quantity: l.quantity,
-        unitCost: l.unit_cost,
         reference: input.reference,
         note: input.note,
-        createdBy: membershipId,
+        value: valueOf(lines.map((l) => [l.base_quantity, l.unit_cost!])),
+      },
+      lines.map((l) => ({
+        itemId: l.item_id,
+        unitId: l.unit_id,
+        factor: l.factor,
+        quantity: l.quantity,
+        baseQuantity: l.base_quantity,
+        unitCost: l.unit_cost,
       })),
-    });
-    await this.records.audit('stock.received', 'stock_document', documentId, null, {
+    );
+    await this.ledger.moves(
+      document.id,
+      lines.map((l) => ({
+        kind: 'receipt' as const,
+        itemId: l.item_id,
+        warehouseId: input.warehouse_id,
+        quantity: l.base_quantity,
+        unitCost: l.unit_cost!,
+        reference: input.reference,
+        note: input.note,
+      })),
+    );
+    await this.records.audit('stock.received', 'stock_document', document.id, null, {
+      number: document.number,
       warehouse_id: input.warehouse_id,
       lines: input.lines.length,
       reference: input.reference,
     });
-    return { document_id: documentId, moves: await this.moves({}, documentId) };
+    return {
+      document_id: document.id,
+      number: document.number,
+      moves: await this.moves({}, document.id),
+    };
   }
 
-  /** Goods out at the current average cost; refused when the warehouse holds less. */
+  /** Goods issue (GI) at the current average cost; refused when the warehouse holds less. */
   async issue(input: Issue) {
-    const { tenantId, membershipId } = this.records.access();
-    await this.assertActive('warehouse', 'warehouse_id', input.warehouse_id);
-    const items = await this.stockItems(input.lines.map((l) => l.item_id));
-    const lines = this.baseLines(input.lines, items);
-    const documentId = uuidv7();
-    const costs: Prisma.Decimal[] = [];
+    await this.ledger.assertWarehouse('warehouse_id', input.warehouse_id);
+    const items = await this.ledger.items(input.lines.map((l) => l.item_id));
+    const lines = this.ledger.resolve(input.lines, items);
+    const costs: Decimal[] = [];
     for (const [i, l] of lines.entries()) {
-      const taken = await this.db.tx.$queryRaw<{ average_cost: Prisma.Decimal }[]>`
-        UPDATE app.stock_balances SET quantity = quantity - ${l.quantity}::numeric, updated_at = now()
-        WHERE tenant_id = ${tenantId}::uuid AND item_id = ${l.item_id}::uuid
-          AND warehouse_id = ${input.warehouse_id}::uuid AND quantity >= ${l.quantity}::numeric
-        RETURNING average_cost`;
-      if (!taken.length) {
-        const [balance] = await this.db.tx.$queryRaw<{ quantity: Prisma.Decimal }[]>`
-          SELECT quantity FROM app.stock_balances
-          WHERE item_id = ${l.item_id}::uuid AND warehouse_id = ${input.warehouse_id}::uuid`;
-        const onHand = balance ? quantityText(balance.quantity) : '0';
-        const unit = items.get(l.item_id)!.unit.name;
-        throw new ProblemException('conflict', 'Not enough stock in this warehouse', {
-          errors: [
-            {
-              field: `lines.${i}.quantity`,
-              message: `Only ${onHand} ${unit} on hand in this warehouse`,
-              code: 'insufficient_stock',
-            },
-          ],
-        });
-      }
-      costs.push(taken[0]!.average_cost);
+      costs.push(
+        await this.ledger.outOf(
+          items.get(l.item_id)!,
+          input.warehouse_id,
+          l.base_quantity,
+          `lines.${i}.quantity`,
+        ),
+      );
     }
-    await this.db.tx.stockMove.createMany({
-      data: lines.map((l, i) => ({
-        tenantId,
-        documentId,
+    const document = await this.ledger.document(
+      {
         kind: 'issue',
+        status: 'posted',
+        warehouseId: input.warehouse_id,
+        reference: input.reference,
+        note: input.note,
+        value: valueOf(lines.map((l, i) => [l.base_quantity, costs[i]!])),
+      },
+      lines.map((l, i) => ({
+        itemId: l.item_id,
+        unitId: l.unit_id,
+        factor: l.factor,
+        quantity: l.quantity,
+        baseQuantity: l.base_quantity,
+        unitCost: costs[i]!,
+      })),
+    );
+    await this.ledger.moves(
+      document.id,
+      lines.map((l, i) => ({
+        kind: 'issue' as const,
         itemId: l.item_id,
         warehouseId: input.warehouse_id,
-        quantity: new Decimal(l.quantity).negated(),
+        quantity: l.base_quantity.negated(),
         unitCost: costs[i]!,
         reference: input.reference,
         note: input.note,
-        createdBy: membershipId,
       })),
-    });
-    await this.records.audit('stock.issued', 'stock_document', documentId, null, {
+    );
+    await this.records.audit('stock.issued', 'stock_document', document.id, null, {
+      number: document.number,
       warehouse_id: input.warehouse_id,
       lines: input.lines.length,
       reference: input.reference,
     });
-    return { document_id: documentId, moves: await this.moves({}, documentId) };
+    return {
+      document_id: document.id,
+      number: document.number,
+      moves: await this.moves({}, document.id),
+    };
   }
 
   async stock(query: StockQuery): Promise<{ data: StockBalance[] }> {
@@ -304,6 +314,7 @@ export class InventoryService {
       include: {
         item: { select: { id: true, code: true, name: true } },
         warehouse: { select: { id: true, code: true, name: true } },
+        document: { select: { number: true } },
       },
       orderBy: [{ movedAt: 'desc' }, { id: 'desc' }],
       take: 500,
@@ -313,6 +324,7 @@ export class InventoryService {
     return rows.map((m) => ({
       id: m.id,
       document_id: m.documentId,
+      document_number: m.document.number,
       moved_at: m.movedAt.toISOString(),
       kind: m.kind as StockMoveKind,
       item: m.item,
@@ -392,68 +404,6 @@ export class InventoryService {
     if (!found) throw fieldInvalid(field, 'Choose an active record');
   }
 
-  /** The lines' items with their base unit and other units. */
-  private async stockItems(ids: string[]) {
-    const rows = await this.db.tx.item.findMany({
-      where: { id: { in: [...new Set(ids)] } },
-      include: { unit: true, units: { include: { unit: true } } },
-    });
-    return new Map(rows.map((r) => [r.id, r]));
-  }
-
-  /**
-   * The lines in base units: each item in use, active and kept in stock; a line's unit is the
-   * base unit or one set up on the item; quantities have no more decimals than their unit
-   * allows, in the unit entered and once converted; a cost per entered unit becomes a cost per
-   * base unit (rounded to four decimals).
-   */
-  private baseLines<L extends { item_id: string; unit_id: string | null; quantity: string }>(
-    lines: readonly (L & { unit_cost?: string })[],
-    items: Map<string, StockItem>,
-  ): { item_id: string; quantity: string; unit_cost: string }[] {
-    const errors: { field: string; message: string }[] = [];
-    const out = lines.map((l, i) => {
-      const item = items.get(l.item_id);
-      const fail = (field: string, message: string) => {
-        errors.push({ field: `lines.${i}.${field}`, message });
-        return null;
-      };
-      if (!item || item.archivedAt) return fail('item_id', 'Choose an active item');
-      if (item.status !== 'active') return fail('item_id', 'This item is inactive');
-      if ((item.type as ItemType) === 'service') {
-        return fail('item_id', 'Services are not kept in stock');
-      }
-      let unit = item.unit;
-      let factor = new Decimal(1);
-      if (l.unit_id && l.unit_id !== item.unitId) {
-        const conversion = item.units.find((u) => u.unitId === l.unit_id);
-        if (!conversion) return fail('unit_id', 'This unit is not set up for the item');
-        unit = conversion.unit;
-        factor = conversion.factor;
-      }
-      if (decimalsOf(l.quantity) > unit.decimals) {
-        return fail('quantity', `${unit.name} allows ${unit.decimals} decimal place(s)`);
-      }
-      const base = new Decimal(l.quantity).times(factor);
-      if (base.decimalPlaces() > item.unit.decimals) {
-        return fail(
-          'quantity',
-          `That is ${quantityText(base)} ${item.unit.name}, which allows ${item.unit.decimals} decimal place(s)`,
-        );
-      }
-      return {
-        item_id: l.item_id,
-        quantity: base.toFixed(),
-        unit_cost:
-          l.unit_cost === undefined
-            ? '0'
-            : new Decimal(l.unit_cost).dividedBy(factor).toDecimalPlaces(4).toFixed(),
-      };
-    });
-    if (errors.length) throw new ProblemException('validation_failed', undefined, { errors });
-    return out as { item_id: string; quantity: string; unit_cost: string }[];
-  }
-
   private async toCategories(rows: Prisma.ItemCategoryGetPayload<object>[]) {
     const parentIds = rows.flatMap((r) => (r.parentId ? [r.parentId] : []));
     const parents = parentIds.length
@@ -503,4 +453,11 @@ function toUnit(r: Prisma.UnitGetPayload<object>) {
     archived_at: r.archivedAt?.toISOString() ?? null,
     version: r.version,
   };
+}
+
+/** Σ quantity × cost, the value of what moved. */
+function valueOf(pairs: [Decimal, Decimal][]): Decimal {
+  return pairs
+    .reduce((sum, [q, c]) => sum.plus(q.abs().times(c)), new Decimal(0))
+    .toDecimalPlaces(4);
 }
