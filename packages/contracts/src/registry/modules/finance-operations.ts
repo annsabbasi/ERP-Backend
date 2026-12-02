@@ -172,19 +172,25 @@ export const inventory = defineModule({
       name: 'Transfers',
       release: 'R1',
       requires: ['inventory.stock'],
-      resources: { transfers: actions(['view', 'create'], { special: ['dispatch', 'receive'] }) },
+      resources: {
+        transfers: actions(['view', 'create', 'update', 'delete'], {
+          special: ['dispatch', 'receive'],
+        }),
+      },
     }),
     adjustments: feature({
       name: 'Adjustments',
       release: 'R1',
       requires: ['inventory.stock'],
-      resources: { adjustments: actions(['view', 'create', 'approve', 'post']) },
+      resources: {
+        adjustments: actions(['view', 'create', 'update', 'delete', 'approve', 'post']),
+      },
     }),
     counts: feature({
       name: 'Stock Counts',
       release: 'R1',
       requires: ['inventory.stock'],
-      resources: { counts: actions(['view', 'create', 'post']) },
+      resources: { counts: actions(['view', 'create', 'update', 'delete', 'post']) },
     }),
     valuation: feature({
       name: 'Valuation',

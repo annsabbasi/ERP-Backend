@@ -42,7 +42,15 @@ export type ItemStatus = (typeof ITEM_STATUSES)[number];
 
 export const WAREHOUSE_TYPES = ['warehouse', 'store', 'kitchen', 'shop'] as const;
 
-export const STOCK_MOVE_KINDS = ['receipt', 'issue'] as const;
+/** Ledger lines: in (receipt, transfer_in), out (issue, transfer_out), either way (adjustment, count). */
+export const STOCK_MOVE_KINDS = [
+  'receipt',
+  'issue',
+  'transfer_out',
+  'transfer_in',
+  'adjustment',
+  'count',
+] as const;
 export type StockMoveKind = (typeof STOCK_MOVE_KINDS)[number];
 
 // ─────────────────────────────── master data ───────────────────────────────
@@ -305,6 +313,8 @@ export type StockIssue = z.input<typeof StockIssueSchema>;
 export const StockMoveSchema = z.object({
   id: z.string(),
   document_id: z.string(),
+  /** The stock document's number: GR-000001, TR-000004 … */
+  document_number: z.string(),
   moved_at: z.string(),
   kind: z.enum(STOCK_MOVE_KINDS),
   item: RefSchema,
@@ -322,6 +332,7 @@ export const StockMovesSchema = z.object({ data: z.array(StockMoveSchema) });
 
 export const StockPostedSchema = z.object({
   document_id: z.string(),
+  number: z.string(),
   moves: z.array(StockMoveSchema),
 });
 

@@ -18,3 +18,4 @@ export * from './parties';
 export * from './budgets';
 export * from './budget-scenarios';
 export * from './inventory';
+export * from './inventory-transactions';
