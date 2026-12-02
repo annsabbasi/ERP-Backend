@@ -49,6 +49,9 @@ export const TENANT_TABLES: Readonly<Record<string, string>> = {
   'app.item_warehouses': 'ItemWarehouse',
   'app.item_alternatives': 'ItemAlternative',
   'app.supplier_catalog_numbers': 'SupplierCatalogNumber',
+  'app.stock_documents': 'StockDocument',
+  'app.stock_document_lines': 'StockDocumentLine',
+  'app.document_counters': 'DocumentCounter',
   'identity.invitations': 'Invitation',
 };
 
@@ -85,6 +88,8 @@ export type TenantFixture = {
   alternativeItemId: string;
   itemBarcodeId: string;
   supplierCatalogNumberId: string;
+  stockDocumentId: string;
+  stockDocumentLineId: string;
   invitationId: string;
   invitationTokenHash: string;
 };
@@ -139,6 +144,8 @@ export async function createTenantWithData(
     alternativeItemId: uuidv7(),
     itemBarcodeId: uuidv7(),
     supplierCatalogNumberId: uuidv7(),
+    stockDocumentId: uuidv7(),
+    stockDocumentLineId: uuidv7(),
     invitationId: uuidv7(),
     invitationTokenHash: `${label}-${uuidv7()}`.padEnd(64, '0').slice(0, 64),
   };
@@ -288,9 +295,20 @@ export async function createTenantWithData(
     [f.warehouseId, t, f.branchId],
   );
   await q(
+    `INSERT INTO app.stock_documents (id, tenant_id, kind, number, status, warehouse_id, value, posted_at)
+     VALUES ($1, $2, 'receipt', 'GR-000001', 'posted', $3, 50, now())`,
+    [f.stockDocumentId, t, f.warehouseId],
+  );
+  await q(
+    `INSERT INTO app.stock_document_lines (id, tenant_id, document_id, item_id, unit_id, quantity, base_quantity, unit_cost)
+     VALUES ($1, $2, $3, $4, $5, 5, 5, 10)`,
+    [f.stockDocumentLineId, t, f.stockDocumentId, f.itemId, f.unitId],
+  );
+  await q(`INSERT INTO app.document_counters (tenant_id, series, last) VALUES ($1, 'GR', 1)`, [t]);
+  await q(
     `INSERT INTO app.stock_moves (id, tenant_id, document_id, kind, item_id, warehouse_id, quantity, unit_cost)
      VALUES ($1, $2, $3, 'receipt', $4, $5, 5, 10)`,
-    [f.stockMoveId, t, uuidv7(), f.itemId, f.warehouseId],
+    [f.stockMoveId, t, f.stockDocumentId, f.itemId, f.warehouseId],
   );
   await q(
     `INSERT INTO app.stock_balances (tenant_id, item_id, warehouse_id, quantity, average_cost) VALUES ($1, $2, $3, 5, 10)`,

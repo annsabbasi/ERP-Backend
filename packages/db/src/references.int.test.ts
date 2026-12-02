@@ -21,7 +21,6 @@ const WITHOUT_FK: Readonly<Record<string, string>> = {
   'app.processed_events.event_id': 'outbox rows are pruned after dispatch',
   'app.settings.scope_id': 'polymorphic: company, legal entity, branch or user scope',
   'app.memberships.employee_id': 'the People module adds its table and the FK',
-  'app.stock_moves.document_id': 'groups the lines of one receipt or issue; no document table yet',
 };
 
 /** Every optional or required reference from one tenant row to another. */
@@ -132,6 +131,12 @@ const REFERENCES = [
   { table: 'app.items', column: 'sales_unit_id', target: 'app.units', row: 'itemId' },
   { table: 'app.items', column: 'preferred_supplier_id', target: 'app.parties', row: 'itemId' },
   { table: 'app.item_barcodes', column: 'unit_id', target: 'app.units', row: 'itemBarcodeId' },
+  {
+    table: 'app.stock_documents',
+    column: 'to_warehouse_id',
+    target: 'app.warehouses',
+    row: 'stockDocumentId',
+  },
 ] as const satisfies readonly { row: keyof TenantFixture; [k: string]: string }[];
 
 /** Required references whose rows go with the row they point at (ON DELETE CASCADE). */
@@ -207,6 +212,10 @@ async function freshTarget(target: string, f: TenantFixture): Promise<string> {
     ],
     'app.item_categories': [
       `INSERT INTO app.item_categories (id, tenant_id, code, name) VALUES ($1, $2, $3, 'Spare')`,
+      [id, f.tenantId, code],
+    ],
+    'app.warehouses': [
+      `INSERT INTO app.warehouses (id, tenant_id, code, name) VALUES ($1, $2, $3, 'Spare')`,
       [id, f.tenantId, code],
     ],
     'app.units': [

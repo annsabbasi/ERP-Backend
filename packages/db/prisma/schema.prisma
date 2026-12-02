@@ -1478,8 +1478,9 @@ model Unit {
   updatedBy  String?   @map("updated_by") @db.Uuid
   version    Int       @default(1)
 
-  items     Item[]
-  itemUnits ItemUnit[]
+  items      Item[]
+  itemUnits  ItemUnit[]
+  stockLines StockDocumentLine[]
 
   @@unique([tenantId, id])
   @@unique([tenantId, code])
@@ -1550,6 +1551,7 @@ model Item {
   alternatives    ItemAlternative[]       @relation("ItemAlternatives")
   alternativeOf   ItemAlternative[]       @relation("AlternativeItem")
   catalogNumbers  SupplierCatalogNumber[]
+  stockLines      StockDocumentLine[]
 
   @@unique([tenantId, id])
   @@unique([tenantId, code])
@@ -1668,9 +1670,10 @@ model Warehouse {
   updatedBy  String?   @map("updated_by") @db.Uuid
   version    Int       @default(1)
 
-  moves      StockMove[]
-  balances   StockBalance[]
-  itemLevels ItemWarehouse[]
+  moves          StockMove[]
+  balances       StockBalance[]
+  itemLevels     ItemWarehouse[]
+  stockDocuments StockDocument[]
 
   @@unique([tenantId, id])
   @@unique([tenantId, code])
@@ -1679,16 +1682,112 @@ model Warehouse {
   @@schema("app")
 }
 
+/// A numbered stock document: goods receipt, goods issue, transfer, adjustment or stock count.
+model StockDocument {
+  id             String    @id @default(uuid(7)) @db.Uuid
+  tenantId       String    @map("tenant_id") @db.Uuid
+  kind           String
+  /// GR-000001, GI-…, TR-…, ADJ-…, CNT-… (unique in the company).
+  number         String
+  status         String
+  /// The warehouse it happens in; for transfers, where the stock leaves from.
+  warehouseId    String    @map("warehouse_id") @db.Uuid
+  /// Same-tenant reference: composite FK written in SQL (migration inventory_transactions), not a Prisma relation, because Prisma cannot model an optional reference whose key includes the required tenant_id.
+  toWarehouseId  String?   @map("to_warehouse_id") @db.Uuid
+  /// Adjustments: wastage, damage, expiry, theft, found, correction, other.
+  reason         String?
+  /// Counts: full or partial; blind hides what the system expects from counters.
+  countScope     String?   @map("count_scope")
+  blind          Boolean   @default(false)
+  reference      String?
+  note           String?
+  /// Value at cost of what moved (or will move).
+  value          Decimal   @default(0) @db.Decimal(19, 4)
+  decisionRemark String?   @map("decision_remark")
+  submittedAt    DateTime? @map("submitted_at") @db.Timestamptz(6)
+  submittedBy    String?   @map("submitted_by") @db.Uuid
+  approvedAt     DateTime? @map("approved_at") @db.Timestamptz(6)
+  approvedBy     String?   @map("approved_by") @db.Uuid
+  dispatchedAt   DateTime? @map("dispatched_at") @db.Timestamptz(6)
+  dispatchedBy   String?   @map("dispatched_by") @db.Uuid
+  receivedAt     DateTime? @map("received_at") @db.Timestamptz(6)
+  receivedBy     String?   @map("received_by") @db.Uuid
+  postedAt       DateTime? @map("posted_at") @db.Timestamptz(6)
+  postedBy       String?   @map("posted_by") @db.Uuid
+  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  createdBy      String?   @map("created_by") @db.Uuid
+  updatedAt      DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  updatedBy      String?   @map("updated_by") @db.Uuid
+  version        Int       @default(1)
+
+  warehouse Warehouse           @relation(fields: [tenantId, warehouseId], references: [tenantId, id])
+  lines     StockDocumentLine[]
+  moves     StockMove[]
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, number])
+  @@index([tenantId, kind, status])
+  @@index([tenantId, warehouseId])
+  @@index([tenantId, toWarehouseId])
+  @@map("stock_documents")
+  @@schema("app")
+}
+
+/// A line of a stock document, entered in a unit of the item and kept in its base unit.
+model StockDocumentLine {
+  id               String   @id @default(uuid(7)) @db.Uuid
+  tenantId         String   @map("tenant_id") @db.Uuid
+  documentId       String   @map("document_id") @db.Uuid
+  itemId           String   @map("item_id") @db.Uuid
+  /// The unit the quantity was entered in, and how many base units one of it holds.
+  unitId           String   @map("unit_id") @db.Uuid
+  factor           Decimal  @default(1) @db.Decimal(19, 6)
+  /// As entered: adjustments carry a sign.
+  quantity         Decimal  @db.Decimal(19, 4)
+  baseQuantity     Decimal  @map("base_quantity") @db.Decimal(19, 4)
+  /// Cost per base unit: as received, or the average cost when it left.
+  unitCost         Decimal? @map("unit_cost") @db.Decimal(19, 4)
+  /// Transfers: what arrived, in base units.
+  receivedQuantity Decimal? @map("received_quantity") @db.Decimal(19, 4)
+  /// Counts: what the system expected when the count started, and what was counted (base units).
+  expectedQuantity Decimal? @map("expected_quantity") @db.Decimal(19, 4)
+  countedQuantity  Decimal? @map("counted_quantity") @db.Decimal(19, 4)
+  note             String?
+  sortOrder        Int      @default(0) @map("sort_order")
+
+  document StockDocument @relation(fields: [tenantId, documentId], references: [tenantId, id], onDelete: Cascade)
+  item     Item          @relation(fields: [tenantId, itemId], references: [tenantId, id])
+  unit     Unit          @relation(fields: [tenantId, unitId], references: [tenantId, id])
+
+  @@unique([tenantId, id])
+  @@index([tenantId, documentId])
+  @@index([tenantId, itemId])
+  @@index([tenantId, unitId])
+  @@map("stock_document_lines")
+  @@schema("app")
+}
+
+/// The last number given per document series (GR, TR …), taken one at a time.
+model DocumentCounter {
+  tenantId String @map("tenant_id") @db.Uuid
+  series   String
+  last     Int    @default(0)
+
+  @@id([tenantId, series])
+  @@map("document_counters")
+  @@schema("app")
+}
+
 /// The stock ledger (append-only): one row per item and warehouse of a receipt or an issue.
 model StockMove {
   id          String   @id @default(uuid(7)) @db.Uuid
   tenantId    String   @map("tenant_id") @db.Uuid
-  /// Groups the lines of one receipt or issue; documents of their own come with transfers.
+  /// The stock document the line belongs to (GR, GI, TR, ADJ, CNT).
   documentId  String   @map("document_id") @db.Uuid
   kind        String
   itemId      String   @map("item_id") @db.Uuid
   warehouseId String   @map("warehouse_id") @db.Uuid
-  /// Positive for receipts, negative for issues.
+  /// In base units: positive into the warehouse, negative out of it.
   quantity    Decimal  @db.Decimal(19, 4)
   unitCost    Decimal  @map("unit_cost") @db.Decimal(19, 4)
   reference   String?
@@ -1696,8 +1795,9 @@ model StockMove {
   movedAt     DateTime @default(now()) @map("moved_at") @db.Timestamptz(6)
   createdBy   String?  @map("created_by") @db.Uuid
 
-  item      Item      @relation(fields: [tenantId, itemId], references: [tenantId, id])
-  warehouse Warehouse @relation(fields: [tenantId, warehouseId], references: [tenantId, id])
+  item      Item          @relation(fields: [tenantId, itemId], references: [tenantId, id])
+  warehouse Warehouse     @relation(fields: [tenantId, warehouseId], references: [tenantId, id])
+  document  StockDocument @relation(fields: [tenantId, documentId], references: [tenantId, id])
 
   @@unique([tenantId, id])
   @@index([tenantId, itemId, movedAt])
