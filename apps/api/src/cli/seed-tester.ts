@@ -94,7 +94,7 @@ async function company(
 /**
  * Business features the test company has so testers can try them: Budget setup (with the
  * General Ledger it needs), Inventory stock with its cost prices, reorder suggestions, transfers,
- * adjustments and stock counts. Core services are always on.
+ * adjustments and stock counts, and price lists. Core services are always on.
  */
 export const TESTER_FEATURES = [
   'finance.core',
@@ -105,6 +105,7 @@ export const TESTER_FEATURES = [
   'inventory.transfers',
   'inventory.adjustments',
   'inventory.counts',
+  'sales.pricing',
 ] as const;
 
 export type TesterInput = { email: string; name?: string; company?: string };
