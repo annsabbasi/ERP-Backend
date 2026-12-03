@@ -117,7 +117,15 @@ export const sales = defineModule({
         ]),
       },
     }),
-    pricing: feature({ name: 'Pricing & Promotions', release: 'R1' }),
+    pricing: feature({
+      name: 'Pricing & Promotions',
+      release: 'R1',
+      // Price lists with period and volume prices, and customers' special prices.
+      resources: {
+        price_lists: actions(['view', 'create', 'update', 'delete']),
+        special_prices: actions(['view', 'update']),
+      },
+    }),
     returns: feature({ name: 'Returns', release: 'R1', requires: ['sales.invoicing'] }),
     commissions: feature({ name: 'Commissions', release: 'R2' }),
     territories: feature({ name: 'Territories', release: 'R1' }),
@@ -166,6 +174,8 @@ export const inventory = defineModule({
         // Item management: alternative items and the suppliers' catalog numbers.
         alternative_items: actions(['view', 'update']),
         catalog_numbers: actions(['view', 'update']),
+        // Inventory reports (§6.6.3); values in them also need inventory.costs.view.
+        reports: actions(['view', 'export']),
       },
     }),
     transfers: feature({

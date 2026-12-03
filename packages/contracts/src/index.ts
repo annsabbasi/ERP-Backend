@@ -19,3 +19,5 @@ export * from './budgets';
 export * from './budget-scenarios';
 export * from './inventory';
 export * from './inventory-transactions';
+export * from './inventory-reports';
+export * from './pricing';

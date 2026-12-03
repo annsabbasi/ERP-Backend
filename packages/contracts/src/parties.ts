@@ -127,6 +127,8 @@ export const CustomerProfileInputSchema = z.object({
   credit_hold: z.boolean().default(false),
   discount_pct: optionalDecimal(100),
   sales_rep_membership_id: optionalUuid,
+  /** The customer's price list (sales.pricing); the company's default list when none. */
+  price_list_id: optionalUuid,
 });
 export type CustomerProfileInput = z.input<typeof CustomerProfileInputSchema>;
 
@@ -318,6 +320,7 @@ export const CustomerProfileSchema = z.object({
   credit_hold: z.boolean(),
   discount_pct: z.string().nullable(),
   sales_rep: MemberRefSchema.nullable(),
+  price_list: z.object({ id: z.string(), code: z.string(), name: z.string() }).nullable(),
 });
 export type CustomerProfile = z.infer<typeof CustomerProfileSchema>;
 
