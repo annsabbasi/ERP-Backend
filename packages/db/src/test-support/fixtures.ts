@@ -52,6 +52,9 @@ export const TENANT_TABLES: Readonly<Record<string, string>> = {
   'app.stock_documents': 'StockDocument',
   'app.stock_document_lines': 'StockDocumentLine',
   'app.document_counters': 'DocumentCounter',
+  'app.price_lists': 'PriceList',
+  'app.price_list_items': 'PriceListItem',
+  'app.special_prices': 'SpecialPrice',
   'identity.invitations': 'Invitation',
 };
 
@@ -90,6 +93,9 @@ export type TenantFixture = {
   supplierCatalogNumberId: string;
   stockDocumentId: string;
   stockDocumentLineId: string;
+  priceListId: string;
+  priceListItemId: string;
+  specialPriceId: string;
   invitationId: string;
   invitationTokenHash: string;
 };
@@ -146,6 +152,9 @@ export async function createTenantWithData(
     supplierCatalogNumberId: uuidv7(),
     stockDocumentId: uuidv7(),
     stockDocumentLineId: uuidv7(),
+    priceListId: uuidv7(),
+    priceListItemId: uuidv7(),
+    specialPriceId: uuidv7(),
     invitationId: uuidv7(),
     invitationTokenHash: `${label}-${uuidv7()}`.padEnd(64, '0').slice(0, 64),
   };
@@ -305,6 +314,22 @@ export async function createTenantWithData(
     [f.stockDocumentLineId, t, f.stockDocumentId, f.itemId, f.unitId],
   );
   await q(`INSERT INTO app.document_counters (tenant_id, series, last) VALUES ($1, 'GR', 1)`, [t]);
+  await q(
+    `INSERT INTO app.price_lists (id, tenant_id, code, name, is_default) VALUES ($1, $2, 'RETAIL', 'Retail', true)`,
+    [f.priceListId, t],
+  );
+  await q(
+    `INSERT INTO app.price_list_items (id, tenant_id, price_list_id, item_id, unit_id, price) VALUES ($1, $2, $3, $4, $5, 15)`,
+    [f.priceListItemId, t, f.priceListId, f.itemId, f.unitId],
+  );
+  await q(
+    `INSERT INTO app.special_prices (id, tenant_id, party_id, item_id, unit_id, discount_pct) VALUES ($1, $2, $3, $4, $5, 5)`,
+    [f.specialPriceId, t, f.partyId, f.itemId, f.unitId],
+  );
+  await q(`UPDATE app.customer_profiles SET price_list_id = $2 WHERE id = $1`, [
+    f.customerProfileId,
+    f.priceListId,
+  ]);
   await q(
     `INSERT INTO app.stock_moves (id, tenant_id, document_id, kind, item_id, warehouse_id, quantity, unit_cost)
      VALUES ($1, $2, $3, 'receipt', $4, $5, 5, 10)`,

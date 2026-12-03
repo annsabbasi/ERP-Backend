@@ -52,6 +52,9 @@ export const TENANT_MODELS: ReadonlySet<string> = new Set([
   'StockDocument',
   'StockDocumentLine',
   'DocumentCounter',
+  'PriceList',
+  'PriceListItem',
+  'SpecialPrice',
   'Invitation',
 ]);
 

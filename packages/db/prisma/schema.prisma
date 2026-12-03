@@ -1090,6 +1090,7 @@ model Party {
   contacts        PartyContact[]
   addresses       PartyAddress[]
   catalogNumbers  SupplierCatalogNumber[]
+  specialPrices   SpecialPrice[]
   customerProfile CustomerProfile?
   supplierProfile SupplierProfile?
 
@@ -1184,6 +1185,8 @@ model CustomerProfile {
   discountPct          Decimal? @map("discount_pct") @db.Decimal(7, 4)
   /// Same-tenant reference: composite FK written in SQL (migration parties), not a Prisma relation, because Prisma cannot model an optional reference whose key includes the required tenant_id.
   salesRepMembershipId String?  @map("sales_rep_membership_id") @db.Uuid
+  /// Same-tenant reference: composite FK written in SQL (migration price_lists), not a Prisma relation, because Prisma cannot model an optional reference whose key includes the required tenant_id.
+  priceListId          String?  @map("price_list_id") @db.Uuid
   createdAt            DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt            DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
 
@@ -1192,6 +1195,7 @@ model CustomerProfile {
   @@unique([tenantId, id])
   @@unique([tenantId, partyId])
   @@index([tenantId, salesRepMembershipId])
+  @@index([tenantId, priceListId])
   @@map("customer_profiles")
   @@schema("app")
 }
@@ -1465,6 +1469,89 @@ model BudgetScenarioLine {
   @@schema("app")
 }
 
+/// A price list (sales.pricing): own prices per item and unit, or derived from a base list.
+model PriceList {
+  id               String    @id @default(uuid(7)) @db.Uuid
+  tenantId         String    @map("tenant_id") @db.Uuid
+  code             String
+  name             String
+  currency         String    @default("PKR") @db.Char(3)
+  /// Same-tenant reference: composite FK written in SQL (migration price_lists), not a Prisma relation, because Prisma cannot model an optional reference whose key includes the required tenant_id.
+  basePriceListId  String?   @map("base_price_list_id") @db.Uuid
+  /// Derived prices are the base list's times this, then rounded.
+  factor           Decimal   @default(1) @db.Decimal(9, 4)
+  /// none, or the multiple prices are rounded to: 0.01, 0.05 … 100.
+  rounding         String    @default("none")
+  pricesIncludeTax Boolean   @default(false) @map("prices_include_tax")
+  isDefault        Boolean   @default(false) @map("is_default")
+  validFrom        DateTime? @map("valid_from") @db.Date
+  validTo          DateTime? @map("valid_to") @db.Date
+  description      String?
+  archivedAt       DateTime? @map("archived_at") @db.Timestamptz(6)
+  createdAt        DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  createdBy        String?   @map("created_by") @db.Uuid
+  updatedAt        DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  updatedBy        String?   @map("updated_by") @db.Uuid
+  version          Int       @default(1)
+
+  items PriceListItem[]
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, code])
+  @@index([tenantId, basePriceListId])
+  @@map("price_lists")
+  @@schema("app")
+}
+
+/// A price of an item in a unit, from a quantity on and within dates if given.
+model PriceListItem {
+  id          String    @id @default(uuid(7)) @db.Uuid
+  tenantId    String    @map("tenant_id") @db.Uuid
+  priceListId String    @map("price_list_id") @db.Uuid
+  itemId      String    @map("item_id") @db.Uuid
+  unitId      String    @map("unit_id") @db.Uuid
+  minQuantity Decimal   @default(1) @map("min_quantity") @db.Decimal(19, 4)
+  price       Decimal   @db.Decimal(19, 4)
+  validFrom   DateTime? @map("valid_from") @db.Date
+  validTo     DateTime? @map("valid_to") @db.Date
+
+  priceList PriceList @relation(fields: [tenantId, priceListId], references: [tenantId, id], onDelete: Cascade)
+  item      Item      @relation(fields: [tenantId, itemId], references: [tenantId, id], onDelete: Cascade)
+  unit      Unit      @relation(fields: [tenantId, unitId], references: [tenantId, id])
+
+  @@unique([tenantId, id])
+  @@index([tenantId, priceListId, itemId])
+  @@index([tenantId, itemId])
+  @@index([tenantId, unitId])
+  @@map("price_list_items")
+  @@schema("app")
+}
+
+/// A customer's own price for an item: a fixed price or a discount on its list price.
+model SpecialPrice {
+  id          String    @id @default(uuid(7)) @db.Uuid
+  tenantId    String    @map("tenant_id") @db.Uuid
+  partyId     String    @map("party_id") @db.Uuid
+  itemId      String    @map("item_id") @db.Uuid
+  unitId      String    @map("unit_id") @db.Uuid
+  minQuantity Decimal   @default(1) @map("min_quantity") @db.Decimal(19, 4)
+  price       Decimal?  @db.Decimal(19, 4)
+  discountPct Decimal?  @map("discount_pct") @db.Decimal(7, 4)
+  validFrom   DateTime? @map("valid_from") @db.Date
+  validTo     DateTime? @map("valid_to") @db.Date
+
+  party Party @relation(fields: [tenantId, partyId], references: [tenantId, id], onDelete: Cascade)
+  item  Item  @relation(fields: [tenantId, itemId], references: [tenantId, id], onDelete: Cascade)
+  unit  Unit  @relation(fields: [tenantId, unitId], references: [tenantId, id])
+
+  @@unique([tenantId, id])
+  @@index([tenantId, partyId, itemId])
+  @@index([tenantId, itemId])
+  @@index([tenantId, unitId])
+  @@map("special_prices")
+  @@schema("app")
+}
+
 model Unit {
   id         String    @id @default(uuid(7)) @db.Uuid
   tenantId   String    @map("tenant_id") @db.Uuid
@@ -1478,9 +1565,11 @@ model Unit {
   updatedBy  String?   @map("updated_by") @db.Uuid
   version    Int       @default(1)
 
-  items      Item[]
-  itemUnits  ItemUnit[]
-  stockLines StockDocumentLine[]
+  items         Item[]
+  itemUnits     ItemUnit[]
+  stockLines    StockDocumentLine[]
+  prices        PriceListItem[]
+  specialPrices SpecialPrice[]
 
   @@unique([tenantId, id])
   @@unique([tenantId, code])
@@ -1552,6 +1641,8 @@ model Item {
   alternativeOf   ItemAlternative[]       @relation("AlternativeItem")
   catalogNumbers  SupplierCatalogNumber[]
   stockLines      StockDocumentLine[]
+  prices          PriceListItem[]
+  specialPrices   SpecialPrice[]
 
   @@unique([tenantId, id])
   @@unique([tenantId, code])

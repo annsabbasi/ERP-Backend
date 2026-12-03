@@ -137,6 +137,18 @@ const REFERENCES = [
     target: 'app.warehouses',
     row: 'stockDocumentId',
   },
+  {
+    table: 'app.customer_profiles',
+    column: 'price_list_id',
+    target: 'app.price_lists',
+    row: 'customerProfileId',
+  },
+  {
+    table: 'app.price_lists',
+    column: 'base_price_list_id',
+    target: 'app.price_lists',
+    row: 'priceListId',
+  },
 ] as const satisfies readonly { row: keyof TenantFixture; [k: string]: string }[];
 
 /** Required references whose rows go with the row they point at (ON DELETE CASCADE). */
@@ -216,6 +228,10 @@ async function freshTarget(target: string, f: TenantFixture): Promise<string> {
     ],
     'app.warehouses': [
       `INSERT INTO app.warehouses (id, tenant_id, code, name) VALUES ($1, $2, $3, 'Spare')`,
+      [id, f.tenantId, code],
+    ],
+    'app.price_lists': [
+      `INSERT INTO app.price_lists (id, tenant_id, code, name) VALUES ($1, $2, $3, 'Spare')`,
       [id, f.tenantId, code],
     ],
     'app.units': [
