@@ -163,6 +163,7 @@ function customerData(c: NonNullable<PartyInputParsed['customer']>) {
     creditHold: c.credit_hold,
     discountPct: c.discount_pct,
     salesRepMembershipId: c.sales_rep_membership_id,
+    priceListId: c.price_list_id,
   };
 }
 
@@ -372,6 +373,7 @@ export class PartiesService {
     const { membershipId: me, tenantId } = this.access();
     await this.checkCode(input.code, null);
     await this.checkMembers(input, null);
+    await this.checkPriceList(input, null);
     const national = input.national_id ? this.secrets.sealNationalId(input.national_id) : null;
     const bank = input.supplier?.bank_account_number
       ? this.secrets.sealBankAccount(input.supplier.bank_account_number)
@@ -416,6 +418,7 @@ export class PartiesService {
     }
     await this.checkCode(input.code, id);
     await this.checkMembers(input, current);
+    await this.checkPriceList(input, current);
     this.checkRows('contacts', input.contacts, current.contacts);
     this.checkRows('addresses', input.addresses, current.addresses);
 
@@ -605,6 +608,21 @@ export class PartiesService {
     }
   }
 
+  /** The customer's price list must be one in use (or stay as it was). */
+  private async checkPriceList(input: PartyInputParsed, current: FullParty | null) {
+    const id = input.customer?.price_list_id;
+    if (!id || id === current?.customerProfile?.priceListId) return;
+    const found = await this.db.tx.priceList.findFirst({
+      where: { id, archivedAt: null },
+      select: { id: true },
+    });
+    if (!found) {
+      throw new ProblemException('validation_failed', undefined, {
+        errors: [{ field: 'customer.price_list_id', message: 'Choose a price list in use' }],
+      });
+    }
+  }
+
   /** The account manager and sales rep must be active members (or stay as they were). */
   private async checkMembers(input: PartyInputParsed, current: FullParty | null): Promise<void> {
     const wanted: [field: string, id: string][] = [];
@@ -745,6 +763,12 @@ export class PartiesService {
             credit_hold: c.creditHold,
             discount_pct: decimalText(c.discountPct),
             sales_rep: ref(c.salesRepMembershipId, names),
+            price_list: c.priceListId
+              ? await this.db.tx.priceList.findUnique({
+                  where: { id: c.priceListId },
+                  select: { id: true, code: true, name: true },
+                })
+              : null,
           }
         : null,
       supplier: s
@@ -829,6 +853,7 @@ export class PartiesService {
             credit_hold: c.creditHold,
             discount_pct: decimalText(c.discountPct),
             sales_rep_membership_id: c.salesRepMembershipId,
+            price_list_id: c.priceListId,
           }
         : null,
       supplier: s

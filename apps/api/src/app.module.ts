@@ -9,6 +9,7 @@ import { FlagsModule } from './modules/flags/flags.module';
 import { HealthModule } from './modules/health/health.module';
 import { BudgetsModule } from './modules/budgets/budgets.module';
 import { InventoryModule } from './modules/inventory/inventory.module';
+import { PricingModule } from './modules/pricing/pricing.module';
 import { OrgModule } from './modules/org/org.module';
 import { PartiesModule } from './modules/parties/parties.module';
 import { PlatformModule } from './modules/platform/platform.module';
@@ -28,6 +29,7 @@ import { RedisModule } from './modules/redis/redis.service';
     OrgModule,
     BudgetsModule,
     InventoryModule,
+    PricingModule,
     PlatformModule,
     HealthModule,
   ],
