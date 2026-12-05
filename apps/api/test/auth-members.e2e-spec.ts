@@ -231,6 +231,37 @@ describe('refresh tokens (§10.6)', () => {
     expect(allowed).not.toContain('x-erp-client');
   });
 
+  it('lets the installed desktop app’s window call with a bearer token, but never with cookies', async () => {
+    // The window shows the web app from files, so Chromium sends the opaque origin "null".
+    for (const origin of ['null', 'file://']) {
+      const preflight = await request(server())
+        .options('/api/v1/me/access')
+        .set('Origin', origin)
+        .set('Access-Control-Request-Method', 'GET')
+        .set('Access-Control-Request-Headers', 'authorization');
+      expect(preflight.headers['access-control-allow-origin']).toBe(origin);
+      expect(preflight.headers['access-control-allow-credentials']).toBeUndefined();
+      expect(String(preflight.headers['access-control-allow-headers']).toLowerCase()).toContain(
+        'authorization',
+      );
+    }
+    const call = await request(server()).get('/api/v1/health').set('Origin', 'null').expect(200);
+    expect(call.headers['access-control-allow-origin']).toBe('null');
+    expect(call.headers['access-control-allow-credentials']).toBeUndefined();
+    // The web app keeps its cookie; an origin that is not on the list gets no CORS answer.
+    const web = await request(server())
+      .options('/api/v1/auth/refresh')
+      .set('Origin', WEB)
+      .set('Access-Control-Request-Method', 'POST');
+    expect(web.headers['access-control-allow-origin']).toBe(WEB);
+    expect(web.headers['access-control-allow-credentials']).toBe('true');
+    const stranger = await request(server())
+      .options('/api/v1/auth/refresh')
+      .set('Origin', 'https://evil.example')
+      .set('Access-Control-Request-Method', 'POST');
+    expect(stranger.headers['access-control-allow-origin']).toBeUndefined();
+  });
+
   it('gives the desktop its refresh token in the body, never in a cookie', async () => {
     const address = email('desktop');
     await createMember(env.owner, address, LONG, [a.tenantId]);
