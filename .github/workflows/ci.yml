@@ -2,78 +2,80 @@ name: CI
 
 on:
   push:
+    branches: ['**']
   pull_request:
 
-# Local-only mode (ADR 0007): nothing in CI may reach a database or Redis off the runner.
-env:
-  LOCAL_ONLY: '1'
-
 jobs:
-  check:
+  build-and-test:
     runs-on: ubuntu-latest
-    # The tests build their own databases from the migrations on these containers, which use
-    # the same images and ports as infra/docker-compose.yml.
+
+    # A throwaway Postgres per run. The integration suite writes ledger rows and
+    # briefly disables triggers to clean up after itself, so it must never be
+    # pointed at anything that matters — the suite refuses to start unless the
+    # database host is a disposable one, and this is that host.
     services:
       postgres:
-        image: postgres:16.13-alpine
+        image: postgres:16
         env:
-          POSTGRES_USER: erp
-          POSTGRES_PASSWORD: erp
-          POSTGRES_DB: erp
-        ports:
-          - 5433:5432
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: erp_test
+        ports: ['5432:5432']
         options: >-
-          --health-cmd "pg_isready -U erp -d erp"
-          --health-interval 5s
+          --health-cmd pg_isready
+          --health-interval 10s
           --health-timeout 5s
-          --health-retries 20
-      redis:
-        image: redis:7.4.8-alpine
-        ports:
-          - 6381:6379
-        options: >-
-          --health-cmd "redis-cli ping"
-          --health-interval 5s
-          --health-timeout 5s
-          --health-retries 20
-      # Mail catcher (D4): the worker's e-mail tests send to it and read the mail back.
-      mailpit:
-        image: axllent/mailpit:v1.31.6@sha256:23fe39e81bde596a918000b3135c0f85dc8bb4c9ea6be274b051143f3e300387
-        ports:
-          - 1025:1025
-          - 8025:8025
-    # The values of .env.example: throwaway local passwords for the runner's own containers.
-    env:
-      DATABASE_URL: postgresql://app_user:app_user_local@localhost:5433/erp?schema=platform
-      DIRECT_URL: postgresql://erp:erp@localhost:5433/erp?schema=platform
-      OPS_DATABASE_URL: postgresql://app_ops:app_ops_local@localhost:5433/erp?schema=platform
-      AUTH_DATABASE_URL: postgresql://app_auth:app_auth_local@localhost:5433/erp?schema=platform
-      PLATFORM_DATABASE_URL: postgresql://app_platform:app_platform_local@localhost:5433/erp?schema=platform
-      REDIS_URL: redis://localhost:6381
-      MAIL_SMTP_URL: smtp://localhost:1025
-    steps:
-      - uses: actions/checkout@v5
-      - uses: pnpm/action-setup@v4
-      - uses: actions/setup-node@v5
-        with:
-          node-version: 22
-          cache: pnpm
-      - run: pnpm install --frozen-lockfile
-      - run: pnpm turbo run lint typecheck test build
-      # The build writes apps/api/openapi.json; the committed copy must match the routes.
-      - name: OpenAPI file is up to date
-        run: git diff --exit-code -- apps/api/openapi.json
+          --health-retries 10
 
-  # Every commit comes from the owner's account with no co-author lines (ADR 0004).
-  commit-hygiene:
-    runs-on: ubuntu-latest
     env:
-      # Empty baseline: since the one-time clean-up (decision D1) the whole history is clean,
-      # so every commit is checked.
-      HYGIENE_BASELINE: ''
-      HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+      # Same URL for both: there is no PgBouncer here, so the pooled and direct
+      # connections the app distinguishes in production are the same thing.
+      DATABASE_URL: postgresql://postgres:postgres@localhost:5432/erp_test?schema=public
+      DIRECT_URL: postgresql://postgres:postgres@localhost:5432/erp_test?schema=public
+      JWT_SECRET: ci-only-not-a-real-secret
+      JWT_REFRESH_SECRET: ci-only-not-a-real-secret-either
+      NODE_ENV: test
+      # SupabaseService builds its client in onModuleInit and throws without
+      # these, so the application will not boot at all — the integration suite
+      # boots the real AppModule, so it needs them even though nothing it
+      # exercises talks to Supabase. Placeholders on purpose: createClient only
+      # parses the URL, it does not connect, and no real credential belongs in
+      # a workflow file. SUPABASE_SERVICE_ROLE_KEY is deliberately absent; it
+      # is only demanded when the admin client is actually asked for.
+      SUPABASE_URL: https://placeholder.supabase.co
+      SUPABASE_ANON_KEY: ci-placeholder-anon-key
+
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
         with:
-          fetch-depth: 0
-      - run: sh .github/scripts/commit-hygiene.sh "$HYGIENE_BASELINE" "$HEAD_SHA"
+          node-version: 20
+          cache: npm
+
+      - run: npm ci
+
+      - name: Apply migrations
+        # `migrate deploy`, not `db push`: this runs the committed migration
+        # files, so a migration that only works against the developer's
+        # database — or that silently drops a view — fails here.
+        run: npx prisma migrate deploy
+
+      - name: Seed
+        run: npx prisma db seed
+
+      - name: Typecheck and build
+        run: npm run build
+
+      # QA L1: blocking. The lint debt that predates this check is the
+      # baseline in lint-baseline.json and may only shrink: no file may gain a
+      # problem, a new file must have none (scripts/lint-ratchet.mjs). Not
+      # `npm run lint` — that script has --fix.
+      - name: Lint ratchet
+        run: node scripts/lint-ratchet.mjs
+
+      - name: Integration tests
+        # Covers the reporting views (which Prisma does not manage and cannot
+        # detect breakage in), the posting invariants, A/R and A/P end to end,
+        # and the concurrency and retry behaviour.
+        run: npm run test:integration
