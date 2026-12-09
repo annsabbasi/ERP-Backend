@@ -3,7 +3,7 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import { OnboardingItemStatus, Prisma } from '@prisma/client';
+import { ChecklistScope, OnboardingItemStatus, Prisma } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 import { AuditService } from '../../audit/audit.service';
 import {
@@ -40,7 +40,7 @@ export class OnboardingService {
 
   listTemplates(companyId: string) {
     return this.prisma.onboardingTemplate.findMany({
-      where: { companyId },
+      where: { companyId, scope: ChecklistScope.ONBOARDING },
       orderBy: [{ isActive: 'desc' }, { name: 'asc' }],
       include: { _count: { select: { items: true, instances: true } } },
     });
@@ -48,7 +48,7 @@ export class OnboardingService {
 
   async findTemplate(companyId: string, id: string) {
     const t = await this.prisma.onboardingTemplate.findFirst({
-      where: { id, companyId },
+      where: { id, companyId, scope: ChecklistScope.ONBOARDING },
       include: { items: { orderBy: { ordering: 'asc' } } },
     });
     if (!t) throw new NotFoundException(`Template ${id} not found`);
@@ -63,7 +63,8 @@ export class OnboardingService {
     const conflict = await this.prisma.onboardingTemplate.findFirst({
       where: { companyId, name: dto.name },
     });
-    if (conflict) throw new BadRequestException(`Template "${dto.name}" already exists`);
+    if (conflict)
+      throw new BadRequestException(`Template "${dto.name}" already exists`);
 
     const tpl = await this.prisma.$transaction(async (tx) => {
       const t = await tx.onboardingTemplate.create({
@@ -90,11 +91,14 @@ export class OnboardingService {
     });
 
     await this.audit.record({
-      companyId, actorId: meta.actorId,
+      companyId,
+      actorId: meta.actorId,
       action: 'hr.onboarding_template.created',
-      refType: 'onboarding_template', refId: tpl.id,
+      refType: 'onboarding_template',
+      refId: tpl.id,
       after: { name: tpl.name, itemCount: dto.items.length } as any,
-      ip: meta.ip, module: 'hr',
+      ip: meta.ip,
+      module: 'hr',
     });
     return this.findTemplate(companyId, tpl.id);
   }
@@ -117,7 +121,9 @@ export class OnboardingService {
         },
       });
       if (dto.items !== undefined) {
-        await tx.onboardingTemplateItem.deleteMany({ where: { templateId: id } });
+        await tx.onboardingTemplateItem.deleteMany({
+          where: { templateId: id },
+        });
         if (dto.items.length) {
           await tx.onboardingTemplateItem.createMany({
             data: dto.items.map((i, idx) => ({
@@ -135,29 +141,42 @@ export class OnboardingService {
       return t;
     });
     await this.audit.record({
-      companyId, actorId: meta.actorId,
+      companyId,
+      actorId: meta.actorId,
       action: 'hr.onboarding_template.updated',
-      refType: 'onboarding_template', refId: id,
+      refType: 'onboarding_template',
+      refId: id,
       before: { name: before.name, itemCount: before.items.length } as any,
       after: { name: updated.name } as any,
-      ip: meta.ip, module: 'hr',
+      ip: meta.ip,
+      module: 'hr',
     });
     return this.findTemplate(companyId, id);
   }
 
   async deleteTemplate(companyId: string, id: string, meta: AuditMeta) {
     await this.findTemplate(companyId, id);
-    const inUse = await this.prisma.onboardingInstance.count({ where: { templateId: id } });
+    const inUse = await this.prisma.onboardingInstance.count({
+      where: { templateId: id },
+    });
     if (inUse) {
-      await this.prisma.onboardingTemplate.update({ where: { id }, data: { isActive: false } });
-      return { message: `Template ${id} disabled (${inUse} instance(s) still reference it)` };
+      await this.prisma.onboardingTemplate.update({
+        where: { id },
+        data: { isActive: false },
+      });
+      return {
+        message: `Template ${id} disabled (${inUse} instance(s) still reference it)`,
+      };
     }
     await this.prisma.onboardingTemplate.delete({ where: { id } });
     await this.audit.record({
-      companyId, actorId: meta.actorId,
+      companyId,
+      actorId: meta.actorId,
       action: 'hr.onboarding_template.deleted',
-      refType: 'onboarding_template', refId: id,
-      ip: meta.ip, module: 'hr',
+      refType: 'onboarding_template',
+      refId: id,
+      ip: meta.ip,
+      module: 'hr',
     });
     return { message: `Template ${id} deleted` };
   }
@@ -166,7 +185,10 @@ export class OnboardingService {
 
   listInstances(companyId: string, opts: { employeeId?: string } = {}) {
     return this.prisma.onboardingInstance.findMany({
-      where: { companyId, ...(opts.employeeId ? { employeeId: opts.employeeId } : {}) },
+      where: {
+        companyId,
+        ...(opts.employeeId ? { employeeId: opts.employeeId } : {}),
+      },
       orderBy: { startedAt: 'desc' },
       include: {
         employee: { select: { id: true, name: true } },
@@ -185,17 +207,30 @@ export class OnboardingService {
         items: { orderBy: { dueAt: 'asc' } },
       },
     });
-    if (!inst) throw new NotFoundException(`Onboarding instance ${id} not found`);
+    if (!inst)
+      throw new NotFoundException(`Onboarding instance ${id} not found`);
     return inst;
   }
 
-  async startInstance(companyId: string, dto: StartOnboardingDto, meta: AuditMeta) {
-    const emp = await this.prisma.employee.findFirst({ where: { id: dto.employeeId, companyId } });
-    if (!emp) throw new NotFoundException(`Employee ${dto.employeeId} not found`);
+  async startInstance(
+    companyId: string,
+    dto: StartOnboardingDto,
+    meta: AuditMeta,
+  ) {
+    const emp = await this.prisma.employee.findFirst({
+      where: { id: dto.employeeId, companyId },
+    });
+    if (!emp)
+      throw new NotFoundException(`Employee ${dto.employeeId} not found`);
 
     const template = dto.templateId
       ? await this.prisma.onboardingTemplate.findFirst({
-          where: { id: dto.templateId, companyId, isActive: true },
+          where: {
+            id: dto.templateId,
+            companyId,
+            isActive: true,
+            scope: ChecklistScope.ONBOARDING,
+          },
           include: { items: { orderBy: { ordering: 'asc' } } },
         })
       : null;
@@ -206,11 +241,13 @@ export class OnboardingService {
     const hireDate = emp.hireDate ?? new Date();
     const targetEnd = dto.targetEndAt
       ? new Date(dto.targetEndAt)
-      : template?.items?.reduce<Date | null>((latest, it) => {
+      : (template?.items?.reduce<Date | null>((latest, it) => {
           if (it.daysFromStart == null) return latest;
-          const due = new Date(hireDate.getTime() + it.daysFromStart * 86_400_000);
+          const due = new Date(
+            hireDate.getTime() + it.daysFromStart * 86_400_000,
+          );
           return latest && latest > due ? latest : due;
-        }, null) ?? null;
+        }, null) ?? null);
 
     const instance = await this.prisma.$transaction(async (tx) => {
       const inst = await tx.onboardingInstance.create({
@@ -232,9 +269,10 @@ export class OnboardingService {
             // assignee is resolved later — assigneeRole maps to an actual user
             // via HR config (defer until a real customer needs it).
             assigneeId: null,
-            dueAt: it.daysFromStart != null
-              ? new Date(hireDate.getTime() + it.daysFromStart * 86_400_000)
-              : null,
+            dueAt:
+              it.daysFromStart != null
+                ? new Date(hireDate.getTime() + it.daysFromStart * 86_400_000)
+                : null,
             status: OnboardingItemStatus.PENDING,
           })),
         });
@@ -243,11 +281,17 @@ export class OnboardingService {
     });
 
     await this.audit.record({
-      companyId, actorId: meta.actorId,
+      companyId,
+      actorId: meta.actorId,
       action: 'hr.onboarding.started',
-      refType: 'onboarding_instance', refId: instance.id,
-      after: { employeeId: dto.employeeId, templateId: template?.id ?? null } as any,
-      ip: meta.ip, module: 'hr',
+      refType: 'onboarding_instance',
+      refId: instance.id,
+      after: {
+        employeeId: dto.employeeId,
+        templateId: template?.id ?? null,
+      } as any,
+      ip: meta.ip,
+      module: 'hr',
     });
     return this.findInstance(companyId, instance.id);
   }
@@ -273,7 +317,9 @@ export class OnboardingService {
         completedAt:
           dto.status === OnboardingItemStatus.COMPLETED ? now : undefined,
         completedById:
-          dto.status === OnboardingItemStatus.COMPLETED ? meta.actorId ?? undefined : undefined,
+          dto.status === OnboardingItemStatus.COMPLETED
+            ? (meta.actorId ?? undefined)
+            : undefined,
       },
     });
 
@@ -281,7 +327,9 @@ export class OnboardingService {
     const open = await this.prisma.onboardingInstanceItem.count({
       where: {
         instanceId: item.instanceId,
-        status: { notIn: [OnboardingItemStatus.COMPLETED, OnboardingItemStatus.SKIPPED] },
+        status: {
+          notIn: [OnboardingItemStatus.COMPLETED, OnboardingItemStatus.SKIPPED],
+        },
       },
     });
     if (open === 0) {
@@ -292,11 +340,14 @@ export class OnboardingService {
     }
 
     await this.audit.record({
-      companyId, actorId: meta.actorId,
+      companyId,
+      actorId: meta.actorId,
       action: 'hr.onboarding_item.updated',
-      refType: 'onboarding_instance_item', refId: itemId,
+      refType: 'onboarding_instance_item',
+      refId: itemId,
       after: { status: updated.status, assigneeId: updated.assigneeId } as any,
-      ip: meta.ip, module: 'hr',
+      ip: meta.ip,
+      module: 'hr',
     });
     return updated;
   }

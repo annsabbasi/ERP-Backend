@@ -44,20 +44,33 @@ export class SystemInitializationController {
   @ApiOperation({ summary: 'Update company details' })
   @RequirePermission('administration.update')
   @Put('company-details')
-  updateCompany(@CurrentUser() user: AuthedUser, @Body() dto: Dto.UpdateCompanyDetailsDto) {
+  updateCompany(
+    @CurrentUser() user: AuthedUser,
+    @Body() dto: Dto.UpdateCompanyDetailsDto,
+  ) {
     return this.settings.updateCompanyDetails(user.companyId as string, dto);
   }
 
   @ApiOperation({
-    summary: 'Save the Company Details window (company row + detail fields) in one transaction',
+    summary:
+      'Save the Company Details window (company row + detail fields) in one transaction',
   })
   @RequirePermission('administration.update')
   @Put('company-details/save')
-  saveCompany(@CurrentUser() user: AuthedUser, @Body() dto: Dto.SaveCompanyDetailsDto) {
-    return this.settings.saveCompanyDetails(user.companyId as string, user.sub, dto);
+  saveCompany(
+    @CurrentUser() user: AuthedUser,
+    @Body() dto: Dto.SaveCompanyDetailsDto,
+  ) {
+    return this.settings.saveCompanyDetails(
+      user.companyId as string,
+      user.sub,
+      dto,
+    );
   }
 
-  @ApiOperation({ summary: 'All settings groups, defaults merged with overrides' })
+  @ApiOperation({
+    summary: 'All settings groups, defaults merged with overrides',
+  })
   @RequirePermission('administration.view')
   @Get('settings')
   allSettings(@CurrentUser() user: AuthedUser) {
@@ -74,7 +87,10 @@ export class SystemInitializationController {
   @ApiOperation({ summary: 'Merge values into a settings group' })
   @RequirePermission('administration.update')
   @Put('settings')
-  upsertSettings(@CurrentUser() user: AuthedUser, @Body() dto: Dto.UpsertSettingsDto) {
+  upsertSettings(
+    @CurrentUser() user: AuthedUser,
+    @Body() dto: Dto.UpsertSettingsDto,
+  ) {
     return this.settings.upsertGroup(user.companyId as string, user.sub, dto);
   }
 
@@ -92,13 +108,21 @@ export class SystemInitializationController {
   @ApiOperation({ summary: 'Document settings, all types' })
   @RequirePermission('administration.view')
   @Get('document-settings')
-  listDocSettings(@CurrentUser() user: AuthedUser, @Query('documentType') documentType?: string) {
+  listDocSettings(
+    @CurrentUser() user: AuthedUser,
+    @Query('documentType') documentType?: string,
+  ) {
     return documentType
-      ? this.settings.getDocumentSettings(user.companyId as string, documentType)
+      ? this.settings.getDocumentSettings(
+          user.companyId as string,
+          documentType,
+        )
       : this.settings.listDocumentSettings(user.companyId as string);
   }
 
-  @ApiOperation({ summary: 'Merge document settings for a type (omit type for General)' })
+  @ApiOperation({
+    summary: 'Merge document settings for a type (omit type for General)',
+  })
   @RequirePermission('administration.update')
   @Put('document-settings')
   upsertDocSettings(
@@ -119,7 +143,9 @@ export class NumberingController extends TenantCrudController({
   createDto: Dto.CreateNumberingSeriesDto,
   updateDto: Dto.UpdateNumberingSeriesDto,
 }) {
-  constructor(protected readonly service: NumberingService) { super(); }
+  constructor(protected readonly service: NumberingService) {
+    super();
+  }
 
   @ApiOperation({ summary: 'Document types available for numbering' })
   @RequirePermission('administration.numbering.view')
@@ -128,7 +154,9 @@ export class NumberingController extends TenantCrudController({
     return this.service.documentTypes(user.companyId as string);
   }
 
-  @ApiOperation({ summary: 'Check Document Numbering — report series problems' })
+  @ApiOperation({
+    summary: 'Check Document Numbering — report series problems',
+  })
   @RequirePermission('administration.numbering.view')
   @Get('check')
   check(@CurrentUser() user: AuthedUser) {
@@ -153,7 +181,9 @@ export class PredefinedTextController extends TenantCrudController({
   createDto: Dto.CreatePredefinedTextDto,
   updateDto: Dto.UpdatePredefinedTextDto,
 }) {
-  constructor(protected readonly service: S.PredefinedTextService) { super(); }
+  constructor(protected readonly service: S.PredefinedTextService) {
+    super();
+  }
 }
 
 @ApiTags('Administration — Countries & Regions')
@@ -165,19 +195,27 @@ export class CountriesController extends TenantCrudController({
   createDto: Dto.CreateCountryDto,
   updateDto: Dto.UpdateCountryDto,
 }) {
-  constructor(protected readonly service: S.CountriesService) { super(); }
+  constructor(protected readonly service: S.CountriesService) {
+    super();
+  }
 
   @ApiOperation({ summary: 'Add a state/region to a country' })
   @RequirePermission('administration.country.update')
   @Post('regions')
-  addRegion(@CurrentUser() user: AuthedUser, @Body() dto: Dto.CreateStateRegionDto) {
+  addRegion(
+    @CurrentUser() user: AuthedUser,
+    @Body() dto: Dto.CreateStateRegionDto,
+  ) {
     return this.service.addRegion(user.companyId as string, dto);
   }
 
   @ApiOperation({ summary: 'Delete a state/region' })
   @RequirePermission('administration.country.update')
   @Delete('regions/:regionId')
-  removeRegion(@CurrentUser() user: AuthedUser, @Param('regionId') regionId: string) {
+  removeRegion(
+    @CurrentUser() user: AuthedUser,
+    @Param('regionId') regionId: string,
+  ) {
     return this.service.removeRegion(user.companyId as string, regionId);
   }
 }
@@ -191,7 +229,9 @@ export class UserGroupsController extends TenantCrudController({
   createDto: Dto.CreateUserGroupDto,
   updateDto: Dto.UpdateUserGroupDto,
 }) {
-  constructor(protected readonly service: S.UserGroupsService) { super(); }
+  constructor(protected readonly service: S.UserGroupsService) {
+    super();
+  }
 }
 
 @ApiTags('Administration — User Defaults')
@@ -203,7 +243,9 @@ export class UserDefaultsController extends TenantCrudController({
   createDto: Dto.CreateUserDefaultsGroupDto,
   updateDto: Dto.UpdateUserDefaultsGroupDto,
 }) {
-  constructor(protected readonly service: S.UserDefaultsService) { super(); }
+  constructor(protected readonly service: S.UserDefaultsService) {
+    super();
+  }
 
   @ApiOperation({ summary: 'Effective defaults for a user' })
   @RequirePermission('administration.user_defaults.view')
@@ -220,7 +262,11 @@ export class UserDefaultsController extends TenantCrudController({
     @Param('id') id: string,
     @Body() body: { userIds: string[] },
   ) {
-    return this.service.assign(user.companyId as string, id, body.userIds ?? []);
+    return this.service.assign(
+      user.companyId as string,
+      id,
+      body.userIds ?? [],
+    );
   }
 }
 
@@ -234,20 +280,39 @@ export class AlertsController extends TenantCrudController({
   createDto: Dto.CreateAlertDto,
   updateDto: Dto.UpdateAlertDto,
 }) {
-  constructor(protected readonly service: S.AlertsService) { super(); }
+  constructor(protected readonly service: S.AlertsService) {
+    super();
+  }
 
+  // Recipients are picked per alert and need not manage alerts themselves, so
+  // reading one's own inbox takes no permission and no Administration module;
+  // both routes filter by caller.
   @ApiOperation({ summary: "The signed-in user's alert inbox" })
-  @RequirePermission('administration.alert.view')
+  @RequireModule()
   @Get('inbox')
-  inbox(@CurrentUser() user: AuthedUser, @Query('unreadOnly') unreadOnly?: string) {
-    return this.service.inbox(user.companyId as string, user.sub, unreadOnly === 'true');
+  inbox(
+    @CurrentUser() user: AuthedUser,
+    @Query('unreadOnly') unreadOnly?: string,
+  ) {
+    return this.service.inbox(
+      user.companyId as string,
+      user.sub,
+      unreadOnly === 'true',
+    );
   }
 
   @ApiOperation({ summary: 'Mark alert instances as read' })
-  @RequirePermission('administration.alert.view')
+  @RequireModule()
   @Post('inbox/mark-read')
-  markRead(@CurrentUser() user: AuthedUser, @Body() body: { instanceIds: string[] }) {
-    return this.service.markRead(user.companyId as string, user.sub, body.instanceIds ?? []);
+  markRead(
+    @CurrentUser() user: AuthedUser,
+    @Body() body: { instanceIds: string[] },
+  ) {
+    return this.service.markRead(
+      user.companyId as string,
+      user.sub,
+      body.instanceIds ?? [],
+    );
   }
 }
 
@@ -278,7 +343,10 @@ export class ApprovalsController {
   @ApiOperation({ summary: 'Create an approval stage' })
   @RequirePermission('administration.approval.manage')
   @Post('stages')
-  createStage(@CurrentUser() u: AuthedUser, @Body() dto: Dto.CreateApprovalStageDto) {
+  createStage(
+    @CurrentUser() u: AuthedUser,
+    @Body() dto: Dto.CreateApprovalStageDto,
+  ) {
     return this.service.createStage(u.companyId as string, dto);
   }
 
@@ -318,7 +386,10 @@ export class ApprovalsController {
   @ApiOperation({ summary: 'Create an approval template' })
   @RequirePermission('administration.approval.manage')
   @Post('templates')
-  createTemplate(@CurrentUser() u: AuthedUser, @Body() dto: Dto.CreateApprovalTemplateDto) {
+  createTemplate(
+    @CurrentUser() u: AuthedUser,
+    @Body() dto: Dto.CreateApprovalTemplateDto,
+  ) {
     return this.service.createTemplate(u.companyId as string, dto);
   }
 
@@ -357,7 +428,11 @@ export class ApprovalsController {
     @Query('documentType') documentType?: string,
     @Query('originatorId') originatorId?: string,
   ) {
-    return this.service.listRequests(u.companyId as string, { status, documentType, originatorId });
+    return this.service.listRequests(u.companyId as string, {
+      status,
+      documentType,
+      originatorId,
+    });
   }
 
   @ApiOperation({ summary: 'Requests waiting on the signed-in user' })
@@ -427,5 +502,7 @@ export class SubstituteAuthorizersController extends TenantCrudController({
   createDto: Dto.CreateSubstituteAuthorizerDto,
   updateDto: Dto.UpdateSubstituteAuthorizerDto,
 }) {
-  constructor(protected readonly service: S.SubstituteAuthorizersService) { super(); }
+  constructor(protected readonly service: S.SubstituteAuthorizersService) {
+    super();
+  }
 }

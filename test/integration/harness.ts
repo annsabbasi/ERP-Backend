@@ -21,17 +21,24 @@ export function assertDisposableDatabase() {
   if (!url) throw new Error('DATABASE_URL is not set.');
 
   let host: string;
+  let database: string;
   try {
-    host = new URL(url).hostname;
+    const parsed = new URL(url);
+    host = parsed.hostname;
+    database = decodeURIComponent(parsed.pathname.replace(/^\//, ''));
   } catch {
     throw new Error('DATABASE_URL could not be parsed.');
   }
 
-  if (DISPOSABLE_HOSTS.includes(host)) return;
   if (process.env.ALLOW_DESTRUCTIVE_TESTS === 'yes-i-mean-it') return;
 
+  // A local host is not enough: a local copy of live sits on the same server
+  // as the test database, one database name away.
+  if (DISPOSABLE_HOSTS.includes(host) && database.endsWith('_test')) return;
+
   throw new Error(
-    `Refusing to run the integration suite against "${host}".\n` +
+    `Refusing to run the integration suite against "${host}/${database}".\n` +
+      `The database name must end in "_test".\n` +
       `These tests create and delete ledger rows and briefly disable triggers, so they must ` +
       `only run against a disposable database — one of ${DISPOSABLE_HOSTS.join(', ')}.\n` +
       `If you genuinely mean to run them elsewhere, set ALLOW_DESTRUCTIVE_TESTS=yes-i-mean-it.`,
@@ -148,6 +155,60 @@ async function ensureHarnessAccess(prisma: PrismaClient) {
     skipDuplicates: true,
   });
   await prisma.userRole.createMany({ data: [{ userId: user.id, roleId: role.id }], skipDuplicates: true });
+}
+
+export type Caller = (
+  token: string | null,
+  method: 'get' | 'post' | 'put' | 'patch' | 'delete',
+  path: string,
+  body?: unknown,
+  headers?: Record<string, string>,
+) => Promise<{ status: number; body: any }>;
+
+/** Calls the API as whoever holds `token`; null for the public auth routes. */
+export function caller(app: INestApplication): Caller {
+  const server = app.getHttpServer();
+  return async (token, method, path, body, headers = {}) => {
+    let req = request(server)[method](`/api/v1${path}`);
+    if (token) req = req.set('authorization', `Bearer ${token}`);
+    for (const [k, v] of Object.entries(headers)) req = req.set(k, v);
+    const res = await (body === undefined
+      ? req.send()
+      : req.send(body as object));
+    const payload =
+      res.body && res.body.success === true && 'data' in res.body
+        ? res.body.data
+        : res.body;
+    return { status: res.status, body: payload };
+  };
+}
+
+/**
+ * Removes users a suite made. A user referenced by rows the suite cannot
+ * reach (an approval decision, say) is retired instead of deleted.
+ */
+export async function removeUsers(prisma: PrismaClient, ids: string[]) {
+  if (!ids.length) return;
+  await prisma.authorizationOverride.deleteMany({
+    where: { subjectId: { in: ids } },
+  });
+  await prisma.userGroupMember.deleteMany({ where: { userId: { in: ids } } });
+  await prisma.approvalRequest.deleteMany({
+    where: {
+      documentType: 'user_module_grant',
+      OR: ids.map((id) => ({ documentId: { startsWith: id } })),
+    },
+  });
+  for (const id of ids) {
+    try {
+      await prisma.user.delete({ where: { id } });
+    } catch {
+      await prisma.user.update({
+        where: { id },
+        data: { isActive: false, deletedAt: new Date() },
+      });
+    }
+  }
 }
 
 /** The natural balance of one account, straight out of the reporting view. */

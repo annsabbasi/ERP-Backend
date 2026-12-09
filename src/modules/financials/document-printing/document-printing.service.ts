@@ -12,10 +12,21 @@ import * as nodemailer from 'nodemailer';
 import { PrismaService } from '../../prisma/prisma.service';
 import { AuditService } from '../../audit/audit.service';
 import { SETTINGS_DEFAULTS } from '../../administration/settings/settings.service';
+import { ServerPrintService } from '../../administration/setup/server-print.service';
+import {
+  DEFAULT_LAYOUT,
+  PrintLayoutDefinition,
+  renderExport,
+  renderLayout,
+  renderLayoutPages,
+  validateExportDefinition,
+  validateLayoutDefinition,
+} from '../../administration/setup/print-layout.format';
 import type { AuthedUser } from '../../../common/crud/tenant-crud.controller';
 import {
   DocumentPrintingSearchDto,
   EmailDocumentsDto,
+  ExportDocumentsDto,
   OutputKind,
   PrintableDocumentType,
   PropertyMode,
@@ -151,13 +162,14 @@ export class DocumentPrintingService {
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
     private readonly config: ConfigService,
+    private readonly serverPrint: ServerPrintService,
   ) {}
 
   // ── Lookups ────────────────────────────────────────────────────────────────
 
   async lookups(user: AuthedUser) {
     const companyId = this.company(user);
-    const [company, series, groups, prefsRow] = await Promise.all([
+    const [company, series, groups, prefsRow, mailServer] = await Promise.all([
       this.prisma.company.findUnique({
         where: { id: companyId },
         select: { name: true },
@@ -175,6 +187,7 @@ export class DocumentPrintingService {
       this.prisma.companySetting.findMany({
         where: { companyId, group: PRINT_PREFERENCES_GROUP },
       }),
+      this.serverPrint.get(companyId),
     ]);
 
     return {
@@ -190,7 +203,126 @@ export class DocumentPrintingService {
       customerGroups: groups.filter((g) => g.type === BpCardType.CUSTOMER),
       vendorGroups: groups.filter((g) => g.type === BpCardType.VENDOR),
       printPreferences: this.mergePreferences(prefsRow),
-      emailConfigured: !!this.config.get<string>('notifications.smtp.host'),
+      emailConfigured:
+        (mailServer.enabled && !!mailServer.host && !!mailServer.fromAddress) ||
+        !!this.config.get<string>('notifications.smtp.host'),
+    };
+  }
+
+  // ── Layouts and export formats ─────────────────────────────────────────────
+
+  /** The layouts this user may print a type with, and the export formats for it. */
+  async outputOptions(user: AuthedUser, documentType: PrintableDocumentType) {
+    const companyId = this.company(user);
+    this.authorize(user, documentType);
+    const [layouts, mine, formats] = await Promise.all([
+      this.prisma.printLayout.findMany({
+        where: { companyId, documentType },
+        select: {
+          id: true,
+          name: true,
+          isDefault: true,
+          requiredAuthorization: true,
+        },
+        orderBy: { name: 'asc' },
+      }),
+      this.myLayoutId(user.sub, companyId, documentType),
+      this.prisma.exportFormat.findMany({
+        where: { companyId, documentType, isActive: true },
+        select: { id: true, code: true, name: true, fileType: true },
+        orderBy: { code: 'asc' },
+      }),
+    ]);
+    const usable = layouts.filter((l) =>
+      this.mayUseLayout(user, l.requiredAuthorization),
+    );
+    return {
+      layouts: usable.map((l) => ({
+        id: l.id,
+        name: l.name,
+        isDefault: l.isDefault,
+      })),
+      myDefaultId: usable.some((l) => l.id === mine) ? mine : null,
+      companyDefaultId: usable.find((l) => l.isDefault)?.id ?? null,
+      exportFormats: formats,
+    };
+  }
+
+  /**
+   * The selected documents laid out with a print layout, as complete HTML
+   * pages. Values are escaped and the pages carry a policy that blocks
+   * scripts and remote resources.
+   */
+  async render(
+    user: AuthedUser,
+    documentType: PrintableDocumentType,
+    ids: string[],
+    layoutId?: string,
+    copies = 1,
+  ) {
+    const companyId = this.company(user);
+    const docs = await this.documents(user, documentType, ids);
+    const [layout, companyName] = await Promise.all([
+      this.chooseLayout(user, companyId, documentType, layoutId),
+      this.companyName(companyId),
+    ]);
+    const job = docs.flatMap((d) => Array.from({ length: copies }, () => d));
+    return {
+      layoutId: layout.id,
+      html: renderLayoutPages(
+        layout.definition,
+        job,
+        companyName,
+        DOCUMENT_TYPE_DEFS[documentType]?.label ?? documentType,
+      ),
+      documents: docs.map((d) => ({
+        id: d.id,
+        number: d.number,
+        html: renderLayout(layout.definition, d, companyName),
+      })),
+    };
+  }
+
+  /** The selected documents written out with an export format. */
+  async exportDocuments(user: AuthedUser, dto: ExportDocumentsDto) {
+    const companyId = this.company(user);
+    this.authorize(user, dto.documentType);
+    const format = await this.prisma.exportFormat.findFirst({
+      where: { id: dto.formatId, companyId, isActive: true },
+    });
+    if (!format) throw new NotFoundException('Export format not found');
+    if (format.documentType !== dto.documentType) {
+      throw new BadRequestException(
+        `This export format is for ${DOCUMENT_TYPE_DEFS[format.documentType as PrintableDocumentType]?.label ?? format.documentType} documents`,
+      );
+    }
+    const definition = validateExportDefinition(format.definition);
+    const docs = await this.documents(user, dto.documentType, dto.ids);
+    const file = renderExport(
+      definition,
+      format.fileType,
+      docs,
+      await this.companyName(companyId),
+    );
+    await this.audit.record({
+      companyId,
+      actorId: user.sub,
+      action: 'document.exported',
+      refType: dto.documentType,
+      refId: docs.length === 1 ? docs[0].id : undefined,
+      module: 'financials',
+      details: {
+        documentType: dto.documentType,
+        format: format.code,
+        fileType: format.fileType,
+        count: docs.length,
+        documentIds: docs.map((d) => d.id),
+      },
+    });
+    return {
+      fileName: `${format.code}-${isoDay(new Date())}.${file.extension}`,
+      mimeType: file.mimeType,
+      content: file.content,
     };
   }
 
@@ -314,14 +446,25 @@ export class DocumentPrintingService {
     return { documentType, output, marked: found.length };
   }
 
+  /**
+   * The mail goes out as the server renders it with the chosen layout. Any
+   * HTML an older client still sends is ignored.
+   */
   async email(user: AuthedUser, dto: EmailDocumentsDto) {
     const companyId = this.company(user);
     this.authorize(user, dto.documentType);
-    if (!this.config.get<string>('notifications.smtp.host')) {
+    const mail = await this.mailer(companyId);
+    if (!mail) {
       throw new ServiceUnavailableException(
-        'E-mail is not configured on the server (SMTP_HOST is empty)',
+        'E-mail is not configured: set up Server Print for this company, or SMTP_HOST on the server',
       );
     }
+    const layout = await this.chooseLayout(
+      user,
+      companyId,
+      dto.documentType,
+      dto.layoutId,
+    );
 
     const docs = await this.loadPrintable(
       companyId,
@@ -329,14 +472,7 @@ export class DocumentPrintingService {
       unique(dto.documents.map((d) => d.id)),
     );
     const byId = new Map(docs.map((d) => [d.id, d]));
-    const from = this.config.get<string>(
-      'notifications.smtp.from',
-      'noreply@erp.local',
-    );
-    const company = await this.prisma.company.findUnique({
-      where: { id: companyId },
-      select: { name: true },
-    });
+    const companyName = await this.companyName(companyId);
 
     const results: {
       id: string;
@@ -368,11 +504,11 @@ export class DocumentPrintingService {
         continue;
       }
       try {
-        await this.transport().sendMail({
-          from,
+        await mail.transporter.sendMail({
+          from: mail.from,
           to,
-          subject: `${company?.name ? `${company.name} — ` : ''}${doc.title} ${doc.number}`,
-          html: item.html,
+          subject: `${companyName ? `${companyName} — ` : ''}${doc.title} ${doc.number}`,
+          html: renderLayout(layout.definition, doc, companyName),
         });
         results.push({ id: doc.id, number: doc.number, ok: true, to });
         sent.push(doc.id);
@@ -568,7 +704,10 @@ export class DocumentPrintingService {
           orderBy: [{ fiscalYear: 'desc' }, { code: 'asc' }],
         });
         return rows.map((r) => {
-          const totalDebit = r.lines.reduce((s, l) => s.plus(l.annualDebit), new Prisma.Decimal(0));
+          const totalDebit = r.lines.reduce(
+            (s, l) => s.plus(l.annualDebit),
+            new Prisma.Decimal(0),
+          );
           return {
             id: r.id,
             number: r.code,
@@ -998,13 +1137,19 @@ export class DocumentPrintingService {
               {
                 label: 'Total Budgeted Debit',
                 value: r.lines
-                  .reduce((s, l) => s.plus(l.annualDebit), new Prisma.Decimal(0))
+                  .reduce(
+                    (s, l) => s.plus(l.annualDebit),
+                    new Prisma.Decimal(0),
+                  )
                   .toFixed(2),
               },
               {
                 label: 'Total Budgeted Credit',
                 value: r.lines
-                  .reduce((s, l) => s.plus(l.annualCredit), new Prisma.Decimal(0))
+                  .reduce(
+                    (s, l) => s.plus(l.annualCredit),
+                    new Prisma.Decimal(0),
+                  )
                   .toFixed(2),
               },
             ],
@@ -1233,6 +1378,100 @@ export class DocumentPrintingService {
         );
       }
     }
+  }
+
+  private async companyName(companyId: string): Promise<string> {
+    const company = await this.prisma.company.findUnique({
+      where: { id: companyId },
+      select: { name: true },
+    });
+    return company?.name ?? '';
+  }
+
+  private async myLayoutId(
+    userId: string,
+    companyId: string,
+    type: PrintableDocumentType,
+  ): Promise<string | null> {
+    const pref = await this.prisma.userPreference.findFirst({
+      where: { userId, companyId, key: `printLayout.${type}` },
+      select: { value: true },
+    });
+    return typeof pref?.value === 'string' ? pref.value : null;
+  }
+
+  /** A layout behind an additional authorization needs that authorization. */
+  private mayUseLayout(user: AuthedUser, code: string | null): boolean {
+    if (!code) return true;
+    return (
+      this.holds(user, `custom.${code}.view`) ||
+      this.holds(user, `custom.${code}.update`)
+    );
+  }
+
+  /**
+   * The layout asked for; otherwise the user's own default, then the
+   * company's, then the built-in one. A default the user may not use is
+   * passed over rather than refused.
+   */
+  private async chooseLayout(
+    user: AuthedUser,
+    companyId: string,
+    type: PrintableDocumentType,
+    layoutId?: string,
+  ): Promise<{ id: string | null; definition: PrintLayoutDefinition }> {
+    if (layoutId) {
+      const layout = await this.prisma.printLayout.findFirst({
+        where: { id: layoutId, companyId, documentType: type },
+      });
+      if (!layout)
+        throw new NotFoundException('Layout not found for this document type');
+      if (!this.mayUseLayout(user, layout.requiredAuthorization)) {
+        throw new ForbiddenException(
+          'This layout needs an additional authorization you do not have',
+        );
+      }
+      return {
+        id: layout.id,
+        definition: validateLayoutDefinition(layout.definition),
+      };
+    }
+    const [layouts, mine] = await Promise.all([
+      this.prisma.printLayout.findMany({
+        where: { companyId, documentType: type },
+        select: {
+          id: true,
+          isDefault: true,
+          requiredAuthorization: true,
+          definition: true,
+        },
+      }),
+      this.myLayoutId(user.sub, companyId, type),
+    ]);
+    const usable = layouts.filter((l) =>
+      this.mayUseLayout(user, l.requiredAuthorization),
+    );
+    const pick =
+      usable.find((l) => l.id === mine) ?? usable.find((l) => l.isDefault);
+    return pick
+      ? { id: pick.id, definition: validateLayoutDefinition(pick.definition) }
+      : { id: null, definition: DEFAULT_LAYOUT };
+  }
+
+  /** The company's own mail server when it has one, else the server-wide one. */
+  private async mailer(
+    companyId: string,
+  ): Promise<{ transporter: nodemailer.Transporter; from: string } | null> {
+    const own = await this.serverPrint.transportFor(companyId);
+    if (own) return own;
+    if (!this.config.get<string>('notifications.smtp.host')) return null;
+    return {
+      transporter: this.transport(),
+      from: this.config.get<string>(
+        'notifications.smtp.from',
+        'noreply@erp.local',
+      ),
+    };
   }
 
   private transport(): nodemailer.Transporter {

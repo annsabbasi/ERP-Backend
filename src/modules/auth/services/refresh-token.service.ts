@@ -2,6 +2,7 @@ import { Injectable, UnauthorizedException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { createHash, randomBytes } from 'crypto';
 import { PrismaService } from '../../prisma/prisma.service';
+import { SESSION_ENDED } from '../auth-tokens.types';
 import type { AuthRequestMeta } from './auth-audit.service';
 
 /**
@@ -51,15 +52,37 @@ export class RefreshTokenService {
 
     if (!record) throw new UnauthorizedException('Invalid refresh token');
     if (record.revokedAt) {
-      // Re-use of an already-revoked token: revoke the whole chain as a precaution.
-      await this.revokeAllForUser(record.userId);
-      throw new UnauthorizedException('Refresh token reuse detected — please sign in again');
+      // A token that was rotated away and is presented again has been copied:
+      // revoke the whole chain. One revoked by sign-out, a password change or a
+      // lock is simply over — revoking everything then would also end the
+      // session that made the change.
+      if (record.replacedById) {
+        await this.revokeAllForUser(record.userId);
+        throw new UnauthorizedException(
+          'Refresh token reuse detected — please sign in again',
+        );
+      }
+      throw new UnauthorizedException({
+        statusCode: 401,
+        code: SESSION_ENDED,
+        message: 'Your session has ended. Please sign in again.',
+      });
     }
     if (record.expiresAt.getTime() <= Date.now()) {
       throw new UnauthorizedException('Refresh token expired');
     }
     if (!record.user || !record.user.isActive || record.user.deletedAt) {
       throw new UnauthorizedException('User no longer active');
+    }
+    if (
+      record.user.lockedUntil &&
+      record.user.lockedUntil.getTime() > Date.now()
+    ) {
+      throw new UnauthorizedException({
+        statusCode: 401,
+        code: SESSION_ENDED,
+        message: 'This account is locked. Please sign in again later.',
+      });
     }
     return record;
   }
@@ -68,10 +91,24 @@ export class RefreshTokenService {
     const current = await this.validate(rawToken);
     const issued = await this.issue(current.userId, meta);
 
-    await this.prisma.refreshToken.update({
-      where: { id: current.id },
+    // Conditional on the token still being live, so two refreshes racing with
+    // the same token cannot both succeed, and a password change that revoked it
+    // a moment ago wins.
+    const claimed = await this.prisma.refreshToken.updateMany({
+      where: { id: current.id, revokedAt: null },
       data: { revokedAt: new Date(), replacedById: issued.record.id },
     });
+    if (claimed.count !== 1) {
+      await this.prisma.refreshToken.update({
+        where: { id: issued.record.id },
+        data: { revokedAt: new Date() },
+      });
+      throw new UnauthorizedException({
+        statusCode: 401,
+        code: SESSION_ENDED,
+        message: 'Your session has ended. Please sign in again.',
+      });
+    }
 
     return { user: current.user, ...issued };
   }
@@ -111,9 +148,12 @@ export function parseDurationMs(input: string): number {
   const value = parseInt(m[1], 10);
   const unit = (m[2] ?? 'd').toLowerCase();
   const multiplier =
-    unit === 's' ? 1000 :
-    unit === 'm' ? 60 * 1000 :
-    unit === 'h' ? 60 * 60 * 1000 :
-                   24 * 60 * 60 * 1000;
+    unit === 's'
+      ? 1000
+      : unit === 'm'
+        ? 60 * 1000
+        : unit === 'h'
+          ? 60 * 60 * 1000
+          : 24 * 60 * 60 * 1000;
   return value * multiplier;
 }

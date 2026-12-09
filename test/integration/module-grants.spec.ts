@@ -267,7 +267,7 @@ describe('module access grants', () => {
     it('creates the user immediately but not their access', async () => {
       const email = `created-${Date.now()}@demo.com`;
       const res = await h.api('post', '/users', {
-        name: 'Created with modules', email, password: 'password123',
+        name: 'Created with modules', email, password: 'Password123',
         roleType: 'EMPLOYEE', moduleIds: [moduleId],
       });
       expect(res.status).toBeLessThan(300);

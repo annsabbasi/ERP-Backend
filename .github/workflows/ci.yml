@@ -74,6 +74,9 @@ jobs:
       - name: Lint ratchet
         run: node scripts/lint-ratchet.mjs
 
+      - name: Unit tests
+        run: npm test
+
       - name: Integration tests
         # Covers the reporting views (which Prisma does not manage and cannot
         # detect breakage in), the posting invariants, A/R and A/P end to end,

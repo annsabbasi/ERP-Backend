@@ -37,13 +37,21 @@ export class RolesController {
   @RequirePermission('administration.view')
   @Get('permissions/available')
   available(@Query('companyId') qCompanyId?: string) {
-    return this.roles.getAvailablePermissions(this.resolveCompanyId(qCompanyId));
+    return this.roles.getAvailablePermissions(
+      this.resolveCompanyId(qCompanyId),
+    );
   }
 
   @RequirePermission('administration.view')
   @Get('users/:userId/effective-permissions')
-  effective(@Param('userId') userId: string, @Query('companyId') qCompanyId?: string) {
-    return this.roles.effectivePermissionsForUser(userId, this.resolveCompanyId(qCompanyId));
+  effective(
+    @Param('userId') userId: string,
+    @Query('companyId') qCompanyId?: string,
+  ) {
+    return this.roles.effectivePermissionsForUser(
+      userId,
+      this.resolveCompanyId(qCompanyId),
+    );
   }
 
   @RequirePermission('administration.view')
@@ -62,6 +70,7 @@ export class RolesController {
   ) {
     return this.roles.create(dto, this.resolveCompanyId(qCompanyId), {
       actorId: user?.sub ?? null,
+      isSuperAdmin: user?.isSuperAdmin === true,
       ip: req.ip,
     });
   }
@@ -77,6 +86,7 @@ export class RolesController {
   ) {
     return this.roles.clone(id, dto, this.resolveCompanyId(qCompanyId), {
       actorId: user?.sub ?? null,
+      isSuperAdmin: user?.isSuperAdmin === true,
       ip: req.ip,
     });
   }
@@ -92,6 +102,7 @@ export class RolesController {
   ) {
     return this.roles.update(id, dto, this.resolveCompanyId(qCompanyId), {
       actorId: user?.sub ?? null,
+      isSuperAdmin: user?.isSuperAdmin === true,
       ip: req.ip,
     });
   }
@@ -106,6 +117,7 @@ export class RolesController {
   ) {
     return this.roles.remove(id, this.resolveCompanyId(qCompanyId), {
       actorId: user?.sub ?? null,
+      isSuperAdmin: user?.isSuperAdmin === true,
       ip: req.ip,
     });
   }
@@ -116,7 +128,8 @@ export class RolesController {
    */
   private resolveCompanyId(qCompanyId?: string): string {
     if (this.tenant.isSuperAdmin) {
-      if (!qCompanyId) throw new BadRequestException('Super admin must specify ?companyId');
+      if (!qCompanyId)
+        throw new BadRequestException('Super admin must specify ?companyId');
       return qCompanyId;
     }
     return this.tenant.requireCompanyId();

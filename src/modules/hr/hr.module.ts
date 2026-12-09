@@ -2,6 +2,7 @@ import { Module } from '@nestjs/common';
 import { HrController } from './hr.controller';
 import { HrService } from './hr.service';
 import { FinancialsModule } from '../financials/financials.module';
+import { UsersModule } from '../users/users.module';
 
 // Sub-areas (Section 6.3)
 import { AttendanceController } from './attendance/attendance.controller';
@@ -48,7 +49,7 @@ import {
   // Payroll posting reuses the ledger rather than writing its own GL access —
   // see PayrollRunsService.post, which is built on JournalEntriesService and
   // AccountDeterminationService the same way AR/AP is.
-  imports: [FinancialsModule],
+  imports: [FinancialsModule, UsersModule],
   controllers: [
     HrController,
     PositionsController,

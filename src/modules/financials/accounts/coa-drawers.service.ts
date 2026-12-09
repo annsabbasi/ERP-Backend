@@ -29,7 +29,7 @@ export const DEFAULT_DRAWER_CODES: Record<AccountType, string> = {
   EXPENSE: '50',
 };
 
-export interface CoaDrawerConfig {
+export type CoaDrawerConfig = {
   type: AccountType;
   /** 2-digit top-level code (e.g. 10, 20, 30). Once set, it is locked and immutable. */
   code: string;
@@ -37,7 +37,7 @@ export interface CoaDrawerConfig {
   visible: boolean;
   /** 0-based display order — lower = further left. */
   order: number;
-}
+};
 
 const SETTING_GROUP = 'financials';
 const SETTING_KEY = 'coa_drawers';
@@ -55,7 +55,13 @@ export class CoaDrawersService {
    */
   async get(companyId: string): Promise<CoaDrawerConfig[]> {
     const row = await this.prisma.companySetting.findUnique({
-      where: { companyId_group_key: { companyId, group: SETTING_GROUP, key: SETTING_KEY } },
+      where: {
+        companyId_group_key: {
+          companyId,
+          group: SETTING_GROUP,
+          key: SETTING_KEY,
+        },
+      },
     });
 
     const saved = (row?.value ?? []) as Partial<CoaDrawerConfig>[];
@@ -78,14 +84,27 @@ export class CoaDrawersService {
    */
   async set(
     companyId: string,
-    drawers: { type: AccountType; code: string; label: string; visible: boolean; order: number }[],
+    drawers: {
+      type: AccountType;
+      code: string;
+      label: string;
+      visible: boolean;
+      order: number;
+    }[],
     updatedById?: string,
   ): Promise<CoaDrawerConfig[]> {
     // Fetch currently saved config to enforce code immutability
     const existingRow = await this.prisma.companySetting.findUnique({
-      where: { companyId_group_key: { companyId, group: SETTING_GROUP, key: SETTING_KEY } },
+      where: {
+        companyId_group_key: {
+          companyId,
+          group: SETTING_GROUP,
+          key: SETTING_KEY,
+        },
+      },
     });
-    const existingList = (existingRow?.value ?? []) as Partial<CoaDrawerConfig>[];
+    const existingList = (existingRow?.value ??
+      []) as Partial<CoaDrawerConfig>[];
     const existingCodeByType = new Map<AccountType, string>();
     for (const item of existingList) {
       if (item.type && item.code) {
@@ -102,7 +121,9 @@ export class CoaDrawersService {
         throw new BadRequestException(`Unknown account type "${d.type}".`);
       }
       if (seenTypes.has(d.type)) {
-        throw new BadRequestException(`Duplicate drawer entry for type "${d.type}".`);
+        throw new BadRequestException(
+          `Duplicate drawer entry for type "${d.type}".`,
+        );
       }
       seenTypes.add(d.type);
 
@@ -129,7 +150,9 @@ export class CoaDrawersService {
 
       const label = (d.label ?? '').trim();
       if (!label) {
-        throw new BadRequestException(`Drawer label for type "${d.type}" must not be empty.`);
+        throw new BadRequestException(
+          `Drawer label for type "${d.type}" must not be empty.`,
+        );
       }
       if (label.length > 40) {
         throw new BadRequestException(
@@ -141,23 +164,31 @@ export class CoaDrawersService {
     // Must keep at least one visible drawer so the CoA window is not empty.
     const visibleCount = drawers.filter((d) => d.visible).length;
     if (visibleCount === 0) {
-      throw new BadRequestException('At least one account type drawer must remain visible.');
+      throw new BadRequestException(
+        'At least one account type drawer must remain visible.',
+      );
     }
 
     // Ensure all five types are present — add missing ones as invisible with defaults.
     const merged = this.mergeWithDefaults(drawers);
 
     await this.prisma.companySetting.upsert({
-      where: { companyId_group_key: { companyId, group: SETTING_GROUP, key: SETTING_KEY } },
+      where: {
+        companyId_group_key: {
+          companyId,
+          group: SETTING_GROUP,
+          key: SETTING_KEY,
+        },
+      },
       create: {
         companyId,
         group: SETTING_GROUP,
         key: SETTING_KEY,
-        value: merged as unknown as object[],
+        value: merged,
         ...(updatedById ? { updatedById } : {}),
       },
       update: {
-        value: merged as unknown as object[],
+        value: merged,
         ...(updatedById ? { updatedById } : {}),
       },
     });
@@ -172,7 +203,9 @@ export class CoaDrawersService {
    * Types missing from saved config are appended as visible with the default label and code.
    * Final result is sorted by `order`, then by the canonical type position.
    */
-  private mergeWithDefaults(saved: Partial<CoaDrawerConfig>[]): CoaDrawerConfig[] {
+  private mergeWithDefaults(
+    saved: Partial<CoaDrawerConfig>[],
+  ): CoaDrawerConfig[] {
     const byType = new Map<AccountType, Partial<CoaDrawerConfig>>();
     for (const d of saved) {
       if (d.type && ALL_ACCOUNT_TYPES.includes(d.type)) {
@@ -184,8 +217,11 @@ export class CoaDrawersService {
       const s = byType.get(type);
       return {
         type,
-        code: (s?.code ?? DEFAULT_DRAWER_CODES[type]).trim() || DEFAULT_DRAWER_CODES[type],
-        label: (s?.label ?? DEFAULT_LABELS[type]).trim() || DEFAULT_LABELS[type],
+        code:
+          (s?.code ?? DEFAULT_DRAWER_CODES[type]).trim() ||
+          DEFAULT_DRAWER_CODES[type],
+        label:
+          (s?.label ?? DEFAULT_LABELS[type]).trim() || DEFAULT_LABELS[type],
         visible: s?.visible ?? true,
         order: s?.order ?? idx,
       };
@@ -193,7 +229,9 @@ export class CoaDrawersService {
 
     result.sort((a, b) => {
       if (a.order !== b.order) return a.order - b.order;
-      return ALL_ACCOUNT_TYPES.indexOf(a.type) - ALL_ACCOUNT_TYPES.indexOf(b.type);
+      return (
+        ALL_ACCOUNT_TYPES.indexOf(a.type) - ALL_ACCOUNT_TYPES.indexOf(b.type)
+      );
     });
 
     return result;

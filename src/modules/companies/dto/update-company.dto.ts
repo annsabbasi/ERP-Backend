@@ -1,4 +1,5 @@
 import {
+  ArrayMaxSize,
   IsArray,
   IsBoolean,
   IsInt,
@@ -7,12 +8,14 @@ import {
   IsString,
   IsUrl,
   Max,
+  MaxLength,
   Min,
 } from 'class-validator';
 
 export class UpdateCompanyDto {
   @IsString()
   @IsOptional()
+  @MaxLength(200)
   name?: string;
 
   @IsUrl()
@@ -25,22 +28,27 @@ export class UpdateCompanyDto {
 
   @IsString()
   @IsOptional()
+  @MaxLength(100)
   industry?: string;
 
   @IsString()
   @IsOptional()
+  @MaxLength(100)
   country?: string;
 
   @IsString()
   @IsOptional()
+  @MaxLength(10)
   currency?: string;
 
   @IsString()
   @IsOptional()
+  @MaxLength(20)
   locale?: string;
 
   @IsString()
   @IsOptional()
+  @MaxLength(64)
   timezone?: string;
 
   @IsInt()
@@ -58,5 +66,7 @@ export class UpdateBrandingDto {
 export class AssignModulesDto {
   @IsArray()
   @IsString({ each: true })
+  @ArrayMaxSize(100)
+  @MaxLength(64, { each: true })
   moduleIds: string[];
 }

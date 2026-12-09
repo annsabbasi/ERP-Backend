@@ -8,23 +8,30 @@ import {
   IsOptional,
   IsString,
   Max,
+  MaxLength,
   Min,
 } from 'class-validator';
 
 export class CreatePeriodDto {
-  @ApiProperty({ example: '2026-04', description: 'Period code, unique per company' })
+  @ApiProperty({
+    example: '2026-04',
+    description: 'Period code, unique per company',
+  })
   @IsString()
   @IsNotEmpty()
+  @MaxLength(100)
   name!: string;
 
   @ApiPropertyOptional({ example: 'April 2026' })
   @IsOptional()
   @IsString()
+  @MaxLength(100)
   displayName?: string;
 
   @ApiPropertyOptional({ description: 'Parent fiscal-year period' })
   @IsOptional()
   @IsString()
+  @MaxLength(64)
   parentId?: string;
 
   @ApiPropertyOptional({ example: 2026 })
@@ -88,7 +95,8 @@ export class GeneratePeriodsDto {
 
   @ApiPropertyOptional({
     example: 1,
-    description: 'First month of the fiscal year (1-12). Defaults to the company setting.',
+    description:
+      'First month of the fiscal year (1-12). Defaults to the company setting.',
   })
   @IsOptional()
   @IsInt()
@@ -99,6 +107,7 @@ export class GeneratePeriodsDto {
   @ApiPropertyOptional()
   @IsOptional()
   @IsString()
+  @MaxLength(100)
   displayName?: string;
 }
 
@@ -109,9 +118,15 @@ export class SetPeriodStatusDto {
 
   @ApiPropertyOptional({
     enum: ['general', 'sales', 'purchasing', 'inventory'],
-    description: 'Restrict the change to one posting area. Omit to set all four.',
+    description:
+      'Restrict the change to one posting area. Omit to set all four.',
   })
   @IsOptional()
-  @IsEnum({ general: 'general', sales: 'sales', purchasing: 'purchasing', inventory: 'inventory' })
+  @IsEnum({
+    general: 'general',
+    sales: 'sales',
+    purchasing: 'purchasing',
+    inventory: 'inventory',
+  })
   area?: 'general' | 'sales' | 'purchasing' | 'inventory';
 }

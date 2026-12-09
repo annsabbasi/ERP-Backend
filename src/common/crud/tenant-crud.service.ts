@@ -5,6 +5,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
+import { writeAuditEvent } from '../../modules/audit/audit-writer';
 import { PrismaService } from '../../modules/prisma/prisma.service';
 
 /**
@@ -43,6 +44,12 @@ export interface TenantCrudOptions {
   filterableFields?: string[];
   /** Soft-delete instead of hard-delete when the model has an `isActive` flag. */
   softDelete?: boolean;
+  /**
+   * Foreign keys a write may set, each with the model it points at. An id
+   * given must belong to the caller's company, or the record could link to,
+   * and then display, another company's row.
+   */
+  ownedReferences?: Record<string, string>;
 }
 
 export interface ListQuery {
@@ -54,6 +61,13 @@ export interface ListQuery {
   [key: string]: unknown;
 }
 
+/** The delegate calls the shared writes make; rows come back as plain records. */
+interface WriteDelegate {
+  create(args: object): Promise<Record<string, unknown>>;
+  update(args: object): Promise<Record<string, unknown>>;
+  delete(args: object): Promise<Record<string, unknown>>;
+}
+
 export abstract class TenantCrudService<TEntity = Record<string, unknown>> {
   /** Key of the Prisma delegate, e.g. 'territory'. */
   protected abstract readonly modelName: string;
@@ -62,14 +76,39 @@ export abstract class TenantCrudService<TEntity = Record<string, unknown>> {
   constructor(protected readonly prisma: PrismaService) {}
 
   protected get delegate(): any {
-    const d = (this.prisma as unknown as Record<string, unknown>)[this.modelName];
+    return this.delegateOf(this.prisma);
+  }
+
+  protected delegateOf(
+    client: PrismaService | Prisma.TransactionClient,
+  ): WriteDelegate {
+    const d = (client as unknown as Record<string, unknown>)[this.modelName];
     if (!d) {
       throw new Error(
         `TenantCrudService: no Prisma delegate named "${this.modelName}". ` +
           `Check the model name and that \`prisma generate\` has run.`,
       );
     }
-    return d;
+    return d as WriteDelegate;
+  }
+
+  /** One audit event per write, in the same transaction as the write. */
+  protected audit(
+    tx: Prisma.TransactionClient,
+    companyId: string,
+    action: string,
+    refId: string | undefined,
+    before: unknown,
+    after: unknown,
+  ) {
+    return writeAuditEvent(tx, {
+      companyId,
+      action: `${this.modelName}.${action}`,
+      refType: this.modelName,
+      refId,
+      before: before ?? undefined,
+      after: after ?? undefined,
+    });
   }
 
   /**
@@ -117,7 +156,9 @@ export abstract class TenantCrudService<TEntity = Record<string, unknown>> {
     return this.delegate.findMany({
       where,
       ...this.readArgs(),
-      orderBy: orderBy ? { [orderBy]: orderDir ?? 'asc' } : this.options.orderBy,
+      orderBy: orderBy
+        ? { [orderBy]: orderDir ?? 'asc' }
+        : this.options.orderBy,
       ...(skip !== undefined ? { skip: Number(skip) } : {}),
       ...(take !== undefined ? { take: Number(take) } : {}),
     });
@@ -154,12 +195,18 @@ export abstract class TenantCrudService<TEntity = Record<string, unknown>> {
   // override. Validation happens in the pipe before the service is reached.
   async create(companyId: string, dto: any): Promise<any> {
     const cid = this.requireCompany(companyId);
+    await this.assertOwnedReferences(cid, dto as Record<string, unknown>);
     try {
-      return await this.delegate.create({
-        // companyId comes from the JWT and is written last so a companyId in the
-        // request body can never override it.
-        data: { ...this.beforeWrite(dto), companyId: cid },
-        ...this.readArgs(),
+      return await this.prisma.$transaction(async (tx) => {
+        const created = await this.delegateOf(tx).create({
+          // companyId comes from the JWT and is written last so a companyId in
+          // the request body can never override it.
+          data: { ...this.beforeWrite(dto), companyId: cid },
+          ...this.readArgs(),
+        });
+        const refId = typeof created.id === 'string' ? created.id : undefined;
+        await this.audit(tx, cid, 'create', refId, null, created);
+        return created;
       });
     } catch (e) {
       throw this.translatePrismaError(e, dto);
@@ -168,31 +215,51 @@ export abstract class TenantCrudService<TEntity = Record<string, unknown>> {
 
   async update(companyId: string, id: string, dto: any): Promise<any> {
     const cid = this.requireCompany(companyId);
-    await this.findOne(cid, id); // tenant check
+    const before = await this.findOne(cid, id); // tenant check
+    await this.assertOwnedReferences(cid, dto as Record<string, unknown>);
     const data = this.beforeWrite(dto);
     delete (data as Record<string, unknown>).companyId;
     try {
-      return await this.delegate.update({
-        where: { id },
-        data,
-        ...this.readArgs(),
+      return await this.prisma.$transaction(async (tx) => {
+        const updated = await this.delegateOf(tx).update({
+          where: { id },
+          data,
+          ...this.readArgs(),
+        });
+        await this.audit(tx, cid, 'update', id, before, updated);
+        return updated;
       });
     } catch (e) {
       throw this.translatePrismaError(e, dto);
     }
   }
 
-  async remove(companyId: string, id: string): Promise<{ id: string; message: string }> {
+  async remove(
+    companyId: string,
+    id: string,
+  ): Promise<{ id: string; message: string }> {
     const cid = this.requireCompany(companyId);
-    await this.findOne(cid, id);
+    const before = await this.findOne(cid, id);
 
     if (this.options.softDelete) {
-      await this.delegate.update({ where: { id }, data: { isActive: false } });
+      await this.prisma.$transaction(async (tx) => {
+        await this.delegateOf(tx).update({
+          where: { id },
+          data: { isActive: false },
+        });
+        await this.audit(tx, cid, 'deactivate', id, before, {
+          ...before,
+          isActive: false,
+        });
+      });
       return { id, message: `${this.options.entityName} deactivated` };
     }
 
     try {
-      await this.delegate.delete({ where: { id } });
+      await this.prisma.$transaction(async (tx) => {
+        await this.delegateOf(tx).delete({ where: { id } });
+        await this.audit(tx, cid, 'delete', id, before, null);
+      });
     } catch (e) {
       if (
         e instanceof Prisma.PrismaClientKnownRequestError &&
@@ -208,6 +275,28 @@ export abstract class TenantCrudService<TEntity = Record<string, unknown>> {
     return { id, message: `${this.options.entityName} deleted` };
   }
 
+  private async assertOwnedReferences(
+    companyId: string,
+    dto: Record<string, unknown>,
+  ) {
+    const refs = this.options.ownedReferences ?? {};
+    for (const [field, model] of Object.entries(refs)) {
+      const id = dto[field];
+      if (typeof id !== 'string' || id === '') continue;
+      const delegate = (
+        this.prisma as unknown as Record<
+          string,
+          { count(args: object): Promise<number> }
+        >
+      )[model];
+      if (!(await delegate.count({ where: { id, companyId } }))) {
+        throw new BadRequestException(
+          `${field} does not refer to a record in this company.`,
+        );
+      }
+    }
+  }
+
   /**
    * Hook for subclasses to normalise a DTO before it hits Prisma — date
    * coercion, derived fields, stripping empty foreign keys. Default converts
@@ -221,11 +310,16 @@ export abstract class TenantCrudService<TEntity = Record<string, unknown>> {
     return out;
   }
 
-  protected translatePrismaError(e: unknown, dto: Record<string, unknown>): unknown {
+  protected translatePrismaError(
+    e: unknown,
+    dto: Record<string, unknown>,
+  ): unknown {
     if (e instanceof Prisma.PrismaClientKnownRequestError) {
       if (e.code === 'P2002') {
         const fields =
-          (e.meta?.target as string[] | undefined)?.filter((f) => f !== 'companyId') ??
+          (e.meta?.target as string[] | undefined)?.filter(
+            (f) => f !== 'companyId',
+          ) ??
           this.options.uniqueBy ??
           [];
         const shown = fields.map((f) => `${f}="${dto[f] ?? ''}"`).join(', ');

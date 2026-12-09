@@ -14,11 +14,7 @@ import { PrismaModule } from '../../prisma/prisma.module';
  * which boots the underlying node-cron scheduler.
  */
 @Module({
-  imports: [
-    ScheduleModule.forRoot(),
-    PrismaModule,
-    HrModule,
-  ],
+  imports: [ScheduleModule.forRoot(), PrismaModule, HrModule],
   providers: [PayslipSchedulerService],
   exports: [PayslipSchedulerService],
 })

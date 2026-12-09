@@ -1,4 +1,10 @@
-import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import {
+  BadRequestException,
+  ConflictException,
+  ForbiddenException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
 import { LeaveRequestStatus, Prisma } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 import {
@@ -14,7 +20,10 @@ import {
   type AdjustmentLine,
   type LeaveWindow,
 } from './payroll-calculation';
-import { TenantCrudOptions, TenantCrudService } from '../../../common/crud/tenant-crud.service';
+import {
+  TenantCrudOptions,
+  TenantCrudService,
+} from '../../../common/crud/tenant-crud.service';
 import { JournalEntriesService } from '../../financials/journal-entries/journal-entries.service';
 import { JournalLineDto } from '../../financials/journal-entries/dto/journal-entry.dto';
 import { AccountDeterminationService } from '../../financials/setup/setup.services';
@@ -36,7 +45,8 @@ const splitJson = (adj: AdjustmentLine | null) => {
   const split = adjustmentDeductionSplit(adj);
   return split ? (split as Prisma.InputJsonObject) : Prisma.DbNull;
 };
-const money = (v: Prisma.Decimal) => Number(v.toDecimalPlaces(2, Prisma.Decimal.ROUND_HALF_UP).toFixed(2));
+const money = (v: Prisma.Decimal) =>
+  Number(v.toDecimalPlaces(2, Prisma.Decimal.ROUND_HALF_UP).toFixed(2));
 
 /**
  * Which G/L account each side of a payroll posting lands on — keys into
@@ -78,7 +88,9 @@ export class AttendanceSheetsService extends TenantCrudService {
       _count: { select: { lines: true } },
     },
   };
-  constructor(prisma: PrismaService) { super(prisma); }
+  constructor(prisma: PrismaService) {
+    super(prisma);
+  }
 
   protected beforeWrite(dto: Record<string, unknown>): Record<string, unknown> {
     const out = super.beforeWrite(dto);
@@ -92,11 +104,25 @@ export class AttendanceSheetsService extends TenantCrudService {
     return this.prisma.attendanceSheetLine.findMany({
       where: { sheetId },
       orderBy: { ordering: 'asc' },
-      include: { employee: { select: { id: true, name: true, employeeNumber: true, departmentId: true, positionId: true } } },
+      include: {
+        employee: {
+          select: {
+            id: true,
+            name: true,
+            employeeNumber: true,
+            departmentId: true,
+            positionId: true,
+          },
+        },
+      },
     });
   }
 
-  async replaceLines(companyId: string, sheetId: string, dto: ReplaceAttendanceSheetLinesDto) {
+  async replaceLines(
+    companyId: string,
+    sheetId: string,
+    dto: ReplaceAttendanceSheetLinesDto,
+  ) {
     await this.findOne(companyId, sheetId);
     await this.prisma.$transaction([
       this.prisma.attendanceSheetLine.deleteMany({ where: { sheetId } }),
@@ -133,16 +159,20 @@ export class AttendanceSheetsService extends TenantCrudService {
    * comp-off, …) has no upstream source yet and starts at 0 for manual entry.
    */
   async generateLines(companyId: string, sheetId: string) {
-    const sheet = await this.findOne(companyId, sheetId) as any;
+    const sheet = (await this.findOne(companyId, sheetId)) as any;
     if (!sheet.fromDate || !sheet.toDate) {
-      throw new BadRequestException('Set From Date and To Date on the sheet before generating.');
+      throw new BadRequestException(
+        'Set From Date and To Date on the sheet before generating.',
+      );
     }
     const from: Date = new Date(sheet.fromDate);
     const to: Date = new Date(sheet.toDate);
     const totalDays = inclusiveDays(from, to);
 
     const payPeriod = sheet.payPeriodId
-      ? await this.prisma.payPeriod.findFirst({ where: { id: sheet.payPeriodId, companyId } })
+      ? await this.prisma.payPeriod.findFirst({
+          where: { id: sheet.payPeriodId, companyId },
+        })
       : null;
     // Pay is costed against the period's working days, not its calendar days —
     // using 31 where the period declares 22 understates every per-day rate.
@@ -161,13 +191,19 @@ export class AttendanceSheetsService extends TenantCrudService {
       }),
       this.prisma.attendanceEntry.groupBy({
         by: ['employeeId'],
-        where: { companyId, date: { gte: from, lte: to }, status: { not: 'MISSED' } },
+        where: {
+          companyId,
+          date: { gte: from, lte: to },
+          status: { not: 'MISSED' },
+        },
         _count: { _all: true },
       }),
       this.prisma.leaveRequest.findMany({
         where: {
           companyId,
-          status: { in: [LeaveRequestStatus.APPROVED, LeaveRequestStatus.TAKEN] },
+          status: {
+            in: [LeaveRequestStatus.APPROVED, LeaveRequestStatus.TAKEN],
+          },
           startDate: { lte: to },
           endDate: { gte: from },
         },
@@ -175,7 +211,9 @@ export class AttendanceSheetsService extends TenantCrudService {
       }),
     ]);
 
-    const presentByEmployee = new Map(presentCounts.map((p) => [p.employeeId, p._count._all]));
+    const presentByEmployee = new Map(
+      presentCounts.map((p) => [p.employeeId, p._count._all]),
+    );
 
     const leavesByEmployee = new Map<string, LeaveWindow[]>();
     for (const l of leaves) {
@@ -271,11 +309,27 @@ export class PayrollRunsService extends TenantCrudService {
     entityName: 'Payroll run',
     orderBy: { createdAt: 'desc' },
     searchFields: ['jeNo', 'payMonth'],
-    filterableFields: ['status', 'payPeriodId', 'runType', 'employeeCategoryId'],
+    filterableFields: [
+      'status',
+      'payPeriodId',
+      'runType',
+      'employeeCategoryId',
+    ],
     include: {
-      payPeriod: { select: { id: true, code: true, name: true, workingDays: true, fromDate: true, toDate: true } },
+      payPeriod: {
+        select: {
+          id: true,
+          code: true,
+          name: true,
+          workingDays: true,
+          fromDate: true,
+          toDate: true,
+        },
+      },
       employeeCategory: { select: { id: true, code: true, name: true } },
-      journalEntry: { select: { id: true, number: true, status: true, currency: true } },
+      journalEntry: {
+        select: { id: true, number: true, status: true, currency: true },
+      },
       _count: { select: { lines: true } },
     },
   };
@@ -284,17 +338,23 @@ export class PayrollRunsService extends TenantCrudService {
     private readonly journals: JournalEntriesService,
     private readonly determinations: AccountDeterminationService,
     private readonly periods: FiscalPeriodsService,
-  ) { super(prisma); }
+  ) {
+    super(prisma);
+  }
 
   protected beforeWrite(dto: Record<string, unknown>): Record<string, unknown> {
     const out = super.beforeWrite(dto);
     if (out.fromDate) out.fromDate = new Date(out.fromDate as string);
     if (out.toDate) out.toDate = new Date(out.toDate as string);
-    if (out.documentDate) out.documentDate = new Date(out.documentDate as string);
+    if (out.documentDate)
+      out.documentDate = new Date(out.documentDate as string);
     return out;
   }
 
-  private resolve(companyId: string, which: keyof typeof PAYROLL_DETERMINATION) {
+  private resolve(
+    companyId: string,
+    which: keyof typeof PAYROLL_DETERMINATION,
+  ) {
     const d = PAYROLL_DETERMINATION[which];
     return this.determinations.resolve(companyId, d.area, d.key);
   }
@@ -332,19 +392,37 @@ export class PayrollRunsService extends TenantCrudService {
   private async validateHeader(companyId: string, next: Record<string, any>) {
     const runType = next.runType ?? 'Regular';
     if (runType === 'Regular' && !next.payPeriodId) {
-      throw new BadRequestException('A Regular payroll run needs a Pay Period. Choose one, or pick another run type.');
+      throw new BadRequestException(
+        'A Regular payroll run needs a Pay Period. Choose one, or pick another run type.',
+      );
     }
     const [period, category] = await Promise.all([
       next.payPeriodId
-        ? this.prisma.payPeriod.findFirst({ where: { id: next.payPeriodId, companyId }, select: { id: true } })
+        ? this.prisma.payPeriod.findFirst({
+            where: { id: next.payPeriodId, companyId },
+            select: { id: true },
+          })
         : Promise.resolve(true),
       next.employeeCategoryId
-        ? this.prisma.employeeCategory.findFirst({ where: { id: next.employeeCategoryId, companyId }, select: { id: true } })
+        ? this.prisma.employeeCategory.findFirst({
+            where: { id: next.employeeCategoryId, companyId },
+            select: { id: true },
+          })
         : Promise.resolve(true),
     ]);
-    if (!period) throw new BadRequestException('The selected Pay Period does not exist in this company.');
-    if (!category) throw new BadRequestException('The selected Employee Category does not exist in this company.');
-    if (next.fromDate && next.toDate && new Date(next.fromDate) > new Date(next.toDate)) {
+    if (!period)
+      throw new BadRequestException(
+        'The selected Pay Period does not exist in this company.',
+      );
+    if (!category)
+      throw new BadRequestException(
+        'The selected Employee Category does not exist in this company.',
+      );
+    if (
+      next.fromDate &&
+      next.toDate &&
+      new Date(next.fromDate) > new Date(next.toDate)
+    ) {
       throw new BadRequestException('From Date must be on or before To Date.');
     }
   }
@@ -355,7 +433,7 @@ export class PayrollRunsService extends TenantCrudService {
   }
 
   async update(companyId: string, id: string, dto: any) {
-    const run = await this.findOne(companyId, id) as any;
+    const run = (await this.findOne(companyId, id)) as any;
     this.assertOpen(run, 'edited');
     await this.validateHeader(companyId, { ...run, ...dto });
     if (
@@ -364,8 +442,15 @@ export class PayrollRunsService extends TenantCrudService {
     ) {
       // Moving a run with lines onto another period (or making it Regular) can
       // collide with employees already paid there; say who, before the index does.
-      const lines = await this.prisma.payrollRunLine.findMany({ where: { payrollRunId: id }, select: { employeeId: true } });
-      await this.assertNoDuplicateEmployees(companyId, { ...run, ...dto }, lines.map((l) => l.employeeId));
+      const lines = await this.prisma.payrollRunLine.findMany({
+        where: { payrollRunId: id },
+        select: { employeeId: true },
+      });
+      await this.assertNoDuplicateEmployees(
+        companyId,
+        { ...run, ...dto },
+        lines.map((l) => l.employeeId),
+      );
     }
     try {
       return await super.update(companyId, id, dto);
@@ -376,7 +461,7 @@ export class PayrollRunsService extends TenantCrudService {
 
   /** Open runs only. Its lines go with it in the same statement (FK cascade). */
   async remove(companyId: string, id: string) {
-    const run = await this.findOne(companyId, id) as any;
+    const run = (await this.findOne(companyId, id)) as any;
     this.assertOpen(run, 'deleted');
     return super.remove(companyId, id);
   }
@@ -391,15 +476,26 @@ export class PayrollRunsService extends TenantCrudService {
    * let a Save Grid slip in between Post reading the lines and committing.
    * The second caller now waits for the first, then sees what it did.
    */
-  private async lockRun(tx: Prisma.TransactionClient, companyId: string, runId: string): Promise<string> {
+  private async lockRun(
+    tx: Prisma.TransactionClient,
+    companyId: string,
+    runId: string,
+  ): Promise<string> {
     return (await this.lockRunRow(tx, companyId, runId)).status;
   }
 
   /** lockRun, also returning when the run was last changed. */
-  private async lockRunRow(tx: Prisma.TransactionClient, companyId: string, runId: string) {
-    const rows = await tx.$queryRaw<{ status: string | null; updatedAt: Date }[]>`
+  private async lockRunRow(
+    tx: Prisma.TransactionClient,
+    companyId: string,
+    runId: string,
+  ) {
+    const rows = await tx.$queryRaw<
+      { status: string | null; updatedAt: Date }[]
+    >`
       SELECT "status", "updatedAt" FROM "payroll_runs" WHERE "id" = ${runId} AND "companyId" = ${companyId} FOR UPDATE`;
-    if (!rows.length) throw new NotFoundException(`Payroll run ${runId} not found`);
+    if (!rows.length)
+      throw new NotFoundException(`Payroll run ${runId} not found`);
     return { status: rows[0].status ?? OPEN, updatedAt: rows[0].updatedAt };
   }
 
@@ -418,7 +514,17 @@ export class PayrollRunsService extends TenantCrudService {
     return this.prisma.payrollRunLine.findMany({
       where: { payrollRunId: runId },
       orderBy: { ordering: 'asc' },
-      include: { employee: { select: { id: true, name: true, employeeNumber: true, departmentId: true, positionId: true } } },
+      include: {
+        employee: {
+          select: {
+            id: true,
+            name: true,
+            employeeNumber: true,
+            departmentId: true,
+            positionId: true,
+          },
+        },
+      },
     });
   }
 
@@ -427,19 +533,40 @@ export class PayrollRunsService extends TenantCrudService {
    * The partial unique index enforces it; this names the people and the run
    * they are already in, which a constraint violation cannot.
    */
-  private async assertNoDuplicateEmployees(companyId: string, run: any, employeeIds: string[]) {
-    const conflicts = await this.findRegularRunConflicts(companyId, run, employeeIds);
+  private async assertNoDuplicateEmployees(
+    companyId: string,
+    run: any,
+    employeeIds: string[],
+  ) {
+    const conflicts = await this.findRegularRunConflicts(
+      companyId,
+      run,
+      employeeIds,
+    );
     if (!conflicts.length) return;
-    const shown = conflicts.slice(0, 5).map((c) => `${c.employeeName} (run ${c.runLabel})`).join(', ');
-    const more = conflicts.length > 5 ? ` and ${conflicts.length - 5} more` : '';
+    const shown = conflicts
+      .slice(0, 5)
+      .map((c) => `${c.employeeName} (run ${c.runLabel})`)
+      .join(', ');
+    const more =
+      conflicts.length > 5 ? ` and ${conflicts.length - 5} more` : '';
     throw new ConflictException(
       `Already in another active Regular payroll run for this pay period: ${shown}${more}. ` +
         'Remove them here, or cancel that run first.',
     );
   }
 
-  private async findRegularRunConflicts(companyId: string, run: any, employeeIds: string[]) {
-    if ((run.runType ?? 'Regular') !== 'Regular' || !run.payPeriodId || !employeeIds.length) return [];
+  private async findRegularRunConflicts(
+    companyId: string,
+    run: any,
+    employeeIds: string[],
+  ) {
+    if (
+      (run.runType ?? 'Regular') !== 'Regular' ||
+      !run.payPeriodId ||
+      !employeeIds.length
+    )
+      return [];
     const rows = await this.prisma.payrollRunLine.findMany({
       where: {
         companyId,
@@ -452,13 +579,20 @@ export class PayrollRunsService extends TenantCrudService {
       select: {
         employeeId: true,
         employee: { select: { name: true, employeeNumber: true } },
-        payrollRun: { select: { id: true, jeNo: true, payMonth: true, status: true } },
+        payrollRun: {
+          select: { id: true, jeNo: true, payMonth: true, status: true },
+        },
       },
     });
     return rows.map((r) => ({
       employeeId: r.employeeId,
-      employeeName: r.employee.employeeNumber ? `${r.employee.employeeNumber} ${r.employee.name}` : r.employee.name,
-      runLabel: r.payrollRun.jeNo || r.payrollRun.payMonth || r.payrollRun.id.slice(0, 8),
+      employeeName: r.employee.employeeNumber
+        ? `${r.employee.employeeNumber} ${r.employee.name}`
+        : r.employee.name,
+      runLabel:
+        r.payrollRun.jeNo ||
+        r.payrollRun.payMonth ||
+        r.payrollRun.id.slice(0, 8),
     }));
   }
 
@@ -478,7 +612,9 @@ export class PayrollRunsService extends TenantCrudService {
       e.code === 'P2002' &&
       JSON.stringify(e.meta ?? {}).includes('employeeId')
     ) {
-      return new ConflictException('The same employee appears twice in this payroll run.');
+      return new ConflictException(
+        'The same employee appears twice in this payroll run.',
+      );
     }
     return e;
   }
@@ -491,27 +627,42 @@ export class PayrollRunsService extends TenantCrudService {
    * that decides someone's pay is never client-computed. See
    * `rowTotals` for the shared formula the frontend mirrors for live display.
    */
-  async replaceLines(companyId: string, runId: string, dto: ReplacePayrollRunLinesDto) {
-    const run = await this.findOne(companyId, runId) as any;
+  async replaceLines(
+    companyId: string,
+    runId: string,
+    dto: ReplacePayrollRunLinesDto,
+  ) {
+    const run = (await this.findOne(companyId, runId)) as any;
     this.assertOpen(run, 'changed');
 
     const ids = dto.rows.map((r) => r.employeeId);
     const seen = new Set<string>();
     for (const id of ids) {
-      if (seen.has(id)) throw new BadRequestException('The same employee appears twice in this grid. Remove the duplicate row.');
+      if (seen.has(id))
+        throw new BadRequestException(
+          'The same employee appears twice in this grid. Remove the duplicate row.',
+        );
       seen.add(id);
     }
     // employeeId is a bare UUID from the client: it must be one of this
     // company's employees, or a grid could carry another tenant's staff.
-    const owned = await this.prisma.employee.count({ where: { companyId, id: { in: ids }, deletedAt: null } });
+    const owned = await this.prisma.employee.count({
+      where: { companyId, id: { in: ids }, deletedAt: null },
+    });
     if (owned !== ids.length) {
-      throw new BadRequestException('One or more employees in this grid do not exist in this company.');
+      throw new BadRequestException(
+        'One or more employees in this grid do not exist in this company.',
+      );
     }
     await this.assertNoDuplicateEmployees(companyId, run, ids);
 
     try {
       await this.prisma.$transaction(async (tx) => {
-        this.assertOpenLocked(run, await this.lockRun(tx, companyId, runId), 'changed');
+        this.assertOpenLocked(
+          run,
+          await this.lockRun(tx, companyId, runId),
+          'changed',
+        );
         // A row Generate filled from a Monthly Adjustment document keeps that
         // document's per-type split, and its "Other Ded." stays the split's
         // sum whatever the grid sends: the grid shows one total, and a total
@@ -613,20 +764,29 @@ export class PayrollRunsService extends TenantCrudService {
         loanId: true,
         dueDate: true,
         amount: true,
-        loan: { select: { employeeId: true, loanType: { select: { loanType: true } } } },
+        loan: {
+          select: {
+            employeeId: true,
+            loanType: { select: { loanType: true } },
+          },
+        },
         recoveries: { where: { reversedAt: null }, select: { amount: true } },
       },
     });
     const out: OutstandingInstallment[] = [];
     for (const r of rows) {
-      const recovered = r.recoveries.reduce((s, x) => s.plus(D(x.amount)), ZERO);
+      const recovered = r.recoveries.reduce(
+        (s, x) => s.plus(D(x.amount)),
+        ZERO,
+      );
       const outstanding = D(r.amount).minus(recovered);
       if (outstanding.lte(ZERO)) continue;
       out.push({
         id: r.id,
         loanId: r.loanId,
         employeeId: r.loan.employeeId,
-        isAdvance: (r.loan.loanType?.loanType ?? '').toLowerCase() === 'advance',
+        isAdvance:
+          (r.loan.loanType?.loanType ?? '').toLowerCase() === 'advance',
         dueDate: r.dueDate,
         outstanding,
       });
@@ -636,9 +796,13 @@ export class PayrollRunsService extends TenantCrudService {
 
   private async periodBounds(companyId: string, run: any) {
     const payPeriod = run.payPeriodId
-      ? await this.prisma.payPeriod.findFirst({ where: { id: run.payPeriodId, companyId } })
+      ? await this.prisma.payPeriod.findFirst({
+          where: { id: run.payPeriodId, companyId },
+        })
       : null;
-    const from = new Date(payPeriod?.fromDate ?? run.fromDate ?? run.documentDate);
+    const from = new Date(
+      payPeriod?.fromDate ?? run.fromDate ?? run.documentDate,
+    );
     const to = new Date(payPeriod?.toDate ?? run.toDate ?? run.documentDate);
     return { payPeriod, from, to };
   }
@@ -664,12 +828,20 @@ export class PayrollRunsService extends TenantCrudService {
    * `generateLines` but additionally skips the employees whose IDs are listed
    * in `excludeEmployeeIds` (e.g. contract-expired staff).
    */
-  async generateLinesExcluding(companyId: string, runId: string, excludeEmployeeIds: string[]) {
+  async generateLinesExcluding(
+    companyId: string,
+    runId: string,
+    excludeEmployeeIds: string[],
+  ) {
     return this._generateLines(companyId, runId, excludeEmployeeIds);
   }
 
-  private async _generateLines(companyId: string, runId: string, excludeEmployeeIds: string[]) {
-    const run = await this.findOne(companyId, runId) as any;
+  private async _generateLines(
+    companyId: string,
+    runId: string,
+    excludeEmployeeIds: string[],
+  ) {
+    const run = (await this.findOne(companyId, runId)) as any;
     this.assertOpen(run, 'regenerated');
 
     // The run's include already carries its pay period (dates, working days).
@@ -688,11 +860,19 @@ export class PayrollRunsService extends TenantCrudService {
             companyId,
             deletedAt: null,
             isActive: true,
-            ...(run.employeeCategoryId ? { employeeCategoryId: run.employeeCategoryId } : {}),
+            ...(run.employeeCategoryId
+              ? { employeeCategoryId: run.employeeCategoryId }
+              : {}),
             // Scheduler: skip contract-expired employees.
-            ...(excludeEmployeeIds.length ? { id: { notIn: excludeEmployeeIds } } : {}),
+            ...(excludeEmployeeIds.length
+              ? { id: { notIn: excludeEmployeeIds } }
+              : {}),
           },
-          include: { grade: { include: { payScale: { orderBy: { stage: 'asc' }, take: 1 } } } },
+          include: {
+            grade: {
+              include: { payScale: { orderBy: { stage: 'asc' }, take: 1 } },
+            },
+          },
           orderBy: { employeeNumber: 'asc' },
         }),
         // Every sheet of the period, one per branch (QA D30). Only the
@@ -709,13 +889,17 @@ export class PayrollRunsService extends TenantCrudService {
         this.prisma.leaveRequest.findMany({
           where: {
             companyId,
-            status: { in: [LeaveRequestStatus.APPROVED, LeaveRequestStatus.TAKEN] },
+            status: {
+              in: [LeaveRequestStatus.APPROVED, LeaveRequestStatus.TAKEN],
+            },
             startDate: { lte: to },
             endDate: { gte: from },
           },
           include: { leaveType: { select: { paid: true } } },
         }),
-        isRegular ? this.outstandingInstallmentsSql(this.prisma, companyId, to) : Promise.resolve([] as OutstandingInstallment[]),
+        isRegular
+          ? this.outstandingInstallmentsSql(this.prisma, companyId, to)
+          : Promise.resolve([] as OutstandingInstallment[]),
         run.payPeriodId
           ? this.prisma.payrollAdjustment.findMany({
               where: { companyId, payPeriodId: run.payPeriodId },
@@ -729,7 +913,11 @@ export class PayrollRunsService extends TenantCrudService {
         }),
       ]);
 
-    const conflicts = await this.findRegularRunConflicts(companyId, run, employees.map((e) => e.id));
+    const conflicts = await this.findRegularRunConflicts(
+      companyId,
+      run,
+      employees.map((e) => e.id),
+    );
     const excluded = new Set(conflicts.map((c) => c.employeeId));
     // An employee with no grade, or a grade with no pay-scale stage, would come
     // out as a silent 0-pay row — indistinguishable from a real zero. They are
@@ -740,23 +928,32 @@ export class PayrollRunsService extends TenantCrudService {
       .map((e) => ({
         employeeId: e.id,
         name: e.employeeNumber ? `${e.employeeNumber} ${e.name}` : e.name,
-        reason: e.grade ? `No pay scale for grade ${e.grade.code}` : 'No grade assigned',
+        reason: e.grade
+          ? `No pay scale for grade ${e.grade.code}`
+          : 'No grade assigned',
       }));
     const unscaledIds = new Set(unscaled.map((u) => u.employeeId));
 
     // Contract expired before this payroll period began
     const contractExpired = employees
-      .filter((e) => (e as any).expiryDate && new Date((e as any).expiryDate) < from)
+      .filter(
+        (e) => (e as any).expiryDate && new Date((e as any).expiryDate) < from,
+      )
       .map((e) => ({
         employeeId: e.id,
         name: e.employeeNumber ? `${e.employeeNumber} ${e.name}` : e.name,
         run: '',
         reason: `Contract expired on ${new Date((e as any).expiryDate).toISOString().slice(0, 10)}`,
       }));
-    const contractExpiredIds = new Set(contractExpired.map((c) => c.employeeId));
+    const contractExpiredIds = new Set(
+      contractExpired.map((c) => c.employeeId),
+    );
 
     const payable = employees.filter(
-      (e) => !excluded.has(e.id) && !unscaledIds.has(e.id) && !contractExpiredIds.has(e.id),
+      (e) =>
+        !excluded.has(e.id) &&
+        !unscaledIds.has(e.id) &&
+        !contractExpiredIds.has(e.id),
     );
 
     const { byEmployee: attendanceByEmployee, warnings: attendanceWarnings } =
@@ -769,13 +966,18 @@ export class PayrollRunsService extends TenantCrudService {
     const allDoc = new Map<string, any>();
     for (const doc of [...adjustments].reverse()) {
       const target = doc.employeeCategoryId
-        ? (categoryDoc.get(doc.employeeCategoryId) ?? categoryDoc.set(doc.employeeCategoryId, new Map()).get(doc.employeeCategoryId)!)
+        ? (categoryDoc.get(doc.employeeCategoryId) ??
+          categoryDoc
+            .set(doc.employeeCategoryId, new Map())
+            .get(doc.employeeCategoryId)!)
         : allDoc;
       for (const l of doc.lines) target.set(l.employeeId, l);
     }
     const adjustmentByEmployee = new Map<string, any>();
     for (const emp of employees) {
-      const own = emp.employeeCategoryId ? categoryDoc.get(emp.employeeCategoryId)?.get(emp.id) : undefined;
+      const own = emp.employeeCategoryId
+        ? categoryDoc.get(emp.employeeCategoryId)?.get(emp.id)
+        : undefined;
       const line = own ?? allDoc.get(emp.id);
       if (line) adjustmentByEmployee.set(emp.id, line);
     }
@@ -796,14 +998,17 @@ export class PayrollRunsService extends TenantCrudService {
     const advanceDueByEmployee = new Map<string, number>();
     for (const inst of installments) {
       const target = inst.isAdvance ? advanceDueByEmployee : loanDueByEmployee;
-      target.set(inst.employeeId, (target.get(inst.employeeId) ?? 0) + num(inst.outstanding));
+      target.set(
+        inst.employeeId,
+        (target.get(inst.employeeId) ?? 0) + num(inst.outstanding),
+      );
     }
 
     // A formula tied to the employee's category wins; otherwise the company's
     // single un-scoped formula applies. No formula at all means no tax line,
     // rather than a silent zero that looks like a computed result.
-    const taxByCategory = new Map<string, typeof taxFormulas[number]>();
-    let defaultFormula: typeof taxFormulas[number] | null = null;
+    const taxByCategory = new Map<string, (typeof taxFormulas)[number]>();
+    let defaultFormula: (typeof taxFormulas)[number] | null = null;
     for (const f of taxFormulas) {
       if (f.employeeCategoryId) taxByCategory.set(f.employeeCategoryId, f);
       else if (!defaultFormula) defaultFormula = f;
@@ -814,8 +1019,9 @@ export class PayrollRunsService extends TenantCrudService {
       const att = attendanceByEmployee.get(emp.id);
       const adj = adjustmentByEmployee.get(emp.id) ?? null;
       const formula =
-        (emp.employeeCategoryId ? taxByCategory.get(emp.employeeCategoryId) : null) ??
-        defaultFormula;
+        (emp.employeeCategoryId
+          ? taxByCategory.get(emp.employeeCategoryId)
+          : null) ?? defaultFormula;
 
       const leave = splitLeave(leavesByEmployee.get(emp.id) ?? [], from, to);
       // lopDeduction/loanDeduction/taxDeduction still come from computePayslip
@@ -824,11 +1030,15 @@ export class PayrollRunsService extends TenantCrudService {
       // /totalDeductions/netPay are then re-derived by `rowTotals` from the
       // If employee's contract expires during this month, cap their working and total days
       let empTotalDays = totalDays;
-      let empWorkingDays = att?.workingDays != null ? num(att.workingDays) : workingDays;
+      let empWorkingDays =
+        att?.workingDays != null ? num(att.workingDays) : workingDays;
       if ((emp as any).expiryDate) {
         const exp = new Date((emp as any).expiryDate);
         if (exp >= from && exp < to) {
-          const activeDays = Math.max(1, Math.min(totalDays, inclusiveDays(from, exp)));
+          const activeDays = Math.max(
+            1,
+            Math.min(totalDays, inclusiveDays(from, exp)),
+          );
           empTotalDays = activeDays;
           empWorkingDays = Math.min(empWorkingDays, activeDays);
         }
@@ -851,11 +1061,18 @@ export class PayrollRunsService extends TenantCrudService {
       const conveyance = stage?.conveyanceAllowance ?? null;
       const hra = stage?.hra ?? null;
       const totals = rowTotals({
-        basic, hra, conveyance, entertainment: 0, education: 0, bigCity: 0,
+        basic,
+        hra,
+        conveyance,
+        entertainment: 0,
+        education: 0,
+        bigCity: 0,
         adjustmentAdditions: slip.adjustmentAdditions,
-        lopDeduction: slip.lopDeduction, loanDeduction: slip.loanDeduction,
+        lopDeduction: slip.lopDeduction,
+        loanDeduction: slip.loanDeduction,
         advanceDeduction: slip.advanceDeduction,
-        taxDeduction: slip.taxDeduction, adjustmentDeductions: slip.adjustmentDeductions,
+        taxDeduction: slip.taxDeduction,
+        adjustmentDeductions: slip.adjustmentDeductions,
       });
 
       return {
@@ -896,7 +1113,11 @@ export class PayrollRunsService extends TenantCrudService {
 
     try {
       await this.prisma.$transaction(async (tx) => {
-        this.assertOpenLocked(run, await this.lockRun(tx, companyId, runId), 'regenerated');
+        this.assertOpenLocked(
+          run,
+          await this.lockRun(tx, companyId, runId),
+          'regenerated',
+        );
         await tx.payrollRunLine.deleteMany({ where: { payrollRunId: runId } });
         await tx.payrollRunLine.createMany({ data: rows });
       }, TX_OPTIONS);
@@ -926,14 +1147,20 @@ export class PayrollRunsService extends TenantCrudService {
    * would have booked a PKR company's payroll as dollars.
    */
   private async companyCurrency(companyId: string): Promise<string> {
-    const company = await this.prisma.company.findUnique({ where: { id: companyId }, select: { currency: true } });
+    const company = await this.prisma.company.findUnique({
+      where: { id: companyId },
+      select: { currency: true },
+    });
     const code = company?.currency?.trim();
     if (!code) {
       throw new BadRequestException(
         'This company has no base currency. Set it under Administration → Setup → Financials → Currencies before posting payroll.',
       );
     }
-    const master = await this.prisma.currency.findFirst({ where: { companyId, code }, select: { id: true } });
+    const master = await this.prisma.currency.findFirst({
+      where: { companyId, code },
+      select: { id: true },
+    });
     if (!master) {
       throw new BadRequestException(
         `The company currency ${code} is not in this company's currency master. Add it under Administration → Setup → Financials → Currencies before posting payroll.`,
@@ -949,7 +1176,12 @@ export class PayrollRunsService extends TenantCrudService {
    * with money nobody owes would leave it negative.
    */
   private planRecoveries(
-    lines: { id: string; employeeId: string; loanDeduction: unknown; advanceDeduction: unknown }[],
+    lines: {
+      id: string;
+      employeeId: string;
+      loanDeduction: unknown;
+      advanceDeduction: unknown;
+    }[],
     installments: OutstandingInstallment[],
     names: Map<string, string>,
   ): (PlannedRecovery & { lineId: string })[] {
@@ -962,9 +1194,13 @@ export class PayrollRunsService extends TenantCrudService {
     const plan: (PlannedRecovery & { lineId: string })[] = [];
     for (const line of lines) {
       for (const isAdvance of [false, true]) {
-        let remaining = D(isAdvance ? line.advanceDeduction : line.loanDeduction);
+        let remaining = D(
+          isAdvance ? line.advanceDeduction : line.loanDeduction,
+        );
         if (remaining.lte(ZERO)) continue;
-        const pool = (byEmployee.get(line.employeeId) ?? []).filter((i) => i.isAdvance === isAdvance);
+        const pool = (byEmployee.get(line.employeeId) ?? []).filter(
+          (i) => i.isAdvance === isAdvance,
+        );
         const owed = pool.reduce((s, i) => s.plus(i.outstanding), ZERO);
         if (remaining.gt(owed)) {
           const who = names.get(line.employeeId) ?? line.employeeId;
@@ -977,7 +1213,13 @@ export class PayrollRunsService extends TenantCrudService {
         for (const inst of pool) {
           if (remaining.lte(ZERO)) break;
           const take = Prisma.Decimal.min(remaining, inst.outstanding);
-          plan.push({ lineId: line.id, loanId: inst.loanId, installmentId: inst.id, employeeId: line.employeeId, amount: take });
+          plan.push({
+            lineId: line.id,
+            loanId: inst.loanId,
+            installmentId: inst.id,
+            employeeId: line.employeeId,
+            amount: take,
+          });
           inst.outstanding = inst.outstanding.minus(take);
           remaining = remaining.minus(take);
         }
@@ -1017,7 +1259,7 @@ export class PayrollRunsService extends TenantCrudService {
   async post(companyId: string, runId: string, userId: string) {
     // Fast, friendly refusals from a plain read. They are repeated under the
     // lock below — this read alone decides nothing.
-    const run = await this.findOne(companyId, runId) as any;
+    const run = (await this.findOne(companyId, runId)) as any;
     this.assertPostable(run, run.status ?? OPEN);
 
     // The route only needs hr-payroll; writing to the ledger needs the company
@@ -1049,7 +1291,10 @@ export class PayrollRunsService extends TenantCrudService {
         // The header (document date, period, pay month) was read before the
         // lock. If someone saved it in between, post nothing rather than a
         // journal dated or labelled from the old values.
-        if (new Date(locked.updatedAt).getTime() !== new Date(run.updatedAt).getTime()) {
+        if (
+          new Date(locked.updatedAt).getTime() !==
+          new Date(run.updatedAt).getTime()
+        ) {
           throw new ConflictException(
             `Payroll run ${this.label(run)} was changed while you were posting it. Refresh it and post again.`,
           );
@@ -1086,7 +1331,9 @@ export class PayrollRunsService extends TenantCrudService {
           { netPay: ZERO, tax: ZERO, loan: ZERO, advance: ZERO },
         );
         if (totals.netPay.lte(ZERO)) {
-          throw new BadRequestException('Total net pay for this run is zero — nothing to post.');
+          throw new BadRequestException(
+            'Total net pay for this run is zero — nothing to post.',
+          );
         }
 
         const deductions = this.deductionCredits(lines);
@@ -1101,15 +1348,31 @@ export class PayrollRunsService extends TenantCrudService {
 
         const expenseAccount = accounts.require('salaryExpense');
         const payableAccount = accounts.require('salariesPayable');
-        const taxAccount = totals.tax.gt(ZERO) ? accounts.require('taxPayable') : null;
-        const loanAccount = totals.loan.gt(ZERO) ? accounts.require('loanReceivable') : null;
-        const advanceAccount = totals.advance.gt(ZERO) ? accounts.require('advanceReceivable') : null;
-        const installments = totals.loan.gt(ZERO) || totals.advance.gt(ZERO)
-          ? await this.outstandingInstallmentsSql(tx, companyId, to, lines.map((l) => l.employeeId))
-          : [];
+        const taxAccount = totals.tax.gt(ZERO)
+          ? accounts.require('taxPayable')
+          : null;
+        const loanAccount = totals.loan.gt(ZERO)
+          ? accounts.require('loanReceivable')
+          : null;
+        const advanceAccount = totals.advance.gt(ZERO)
+          ? accounts.require('advanceReceivable')
+          : null;
+        const installments =
+          totals.loan.gt(ZERO) || totals.advance.gt(ZERO)
+            ? await this.outstandingInstallmentsSql(
+                tx,
+                companyId,
+                to,
+                lines.map((l) => l.employeeId),
+              )
+            : [];
 
         // Names are only needed to word a refusal; read them only then.
-        const plan = await this.planRecoveriesOrExplain(tx, lines, installments);
+        const plan = await this.planRecoveriesOrExplain(
+          tx,
+          lines,
+          installments,
+        );
 
         const expenseAmount = totals.netPay
           .plus(totals.tax)
@@ -1124,17 +1387,37 @@ export class PayrollRunsService extends TenantCrudService {
           );
         }
         const journalLines: JournalLineDto[] = [
-          { accountId: expenseAccount, debit: money(expenseAmount), description: `Salary expense — ${label}` },
-          { accountId: payableAccount, credit: money(totals.netPay), description: `Salaries payable — ${label}` },
+          {
+            accountId: expenseAccount,
+            debit: money(expenseAmount),
+            description: `Salary expense — ${label}`,
+          },
+          {
+            accountId: payableAccount,
+            credit: money(totals.netPay),
+            description: `Salaries payable — ${label}`,
+          },
         ];
         if (taxAccount) {
-          journalLines.push({ accountId: taxAccount, credit: money(totals.tax), description: `Tax withheld — ${label}` });
+          journalLines.push({
+            accountId: taxAccount,
+            credit: money(totals.tax),
+            description: `Tax withheld — ${label}`,
+          });
         }
         if (loanAccount) {
-          journalLines.push({ accountId: loanAccount, credit: money(totals.loan), description: `Loan recovered — ${label}` });
+          journalLines.push({
+            accountId: loanAccount,
+            credit: money(totals.loan),
+            description: `Loan recovered — ${label}`,
+          });
         }
         if (advanceAccount) {
-          journalLines.push({ accountId: advanceAccount, credit: money(totals.advance), description: `Advance recovered — ${label}` });
+          journalLines.push({
+            accountId: advanceAccount,
+            credit: money(totals.advance),
+            description: `Advance recovered — ${label}`,
+          });
         }
         for (const d of deductions) {
           journalLines.push({
@@ -1144,15 +1427,20 @@ export class PayrollRunsService extends TenantCrudService {
           });
         }
 
-        const entry = await this.journals.postFromSource(tx, companyId, userId, {
-          date: run.documentDate ?? new Date(),
-          source: 'payroll_run',
-          sourceId: run.id,
-          description: `Payroll run — ${label}`,
-          currency,
-          area: 'general',
-          lines: journalLines,
-        });
+        const entry = await this.journals.postFromSource(
+          tx,
+          companyId,
+          userId,
+          {
+            date: run.documentDate ?? new Date(),
+            source: 'payroll_run',
+            sourceId: run.id,
+            description: `Payroll run — ${label}`,
+            currency,
+            area: 'general',
+            lines: journalLines,
+          },
+        );
 
         if (plan.length) {
           // One statement for every recovery, not one round trip per employee.
@@ -1172,7 +1460,11 @@ export class PayrollRunsService extends TenantCrudService {
 
         const updated = await tx.payrollRun.update({
           where: { id: runId },
-          data: { status: 'Posted', journalEntryId: entry.id, jeNo: entry.number },
+          data: {
+            status: 'Posted',
+            journalEntryId: entry.id,
+            jeNo: entry.number,
+          },
         });
         // The response shape the window expects, from what is already in
         // hand — re-reading the includes here would add round trips while
@@ -1181,7 +1473,12 @@ export class PayrollRunsService extends TenantCrudService {
           ...updated,
           payPeriod: run.payPeriod ?? null,
           employeeCategory: run.employeeCategory ?? null,
-          journalEntry: { id: entry.id, number: entry.number, status: entry.status, currency: entry.currency },
+          journalEntry: {
+            id: entry.id,
+            number: entry.number,
+            status: entry.status,
+            currency: entry.currency,
+          },
           _count: { lines: lines.length },
         };
       }, PAYROLL_TX);
@@ -1294,8 +1591,19 @@ export class PayrollRunsService extends TenantCrudService {
     employeeIds?: string[],
   ): Promise<OutstandingInstallment[]> {
     if (employeeIds && !employeeIds.length) return [];
-    const byEmployee = employeeIds ? Prisma.sql`AND l."employeeId" IN (${Prisma.join(employeeIds)})` : Prisma.empty;
-    const rows = await tx.$queryRaw<{ id: string; loanId: string; employeeId: string; loanType: string | null; dueDate: Date | null; outstanding: Prisma.Decimal }[]>`
+    const byEmployee = employeeIds
+      ? Prisma.sql`AND l."employeeId" IN (${Prisma.join(employeeIds)})`
+      : Prisma.empty;
+    const rows = await tx.$queryRaw<
+      {
+        id: string;
+        loanId: string;
+        employeeId: string;
+        loanType: string | null;
+        dueDate: Date | null;
+        outstanding: Prisma.Decimal;
+      }[]
+    >`
       SELECT i."id", i."loanId", l."employeeId", lt."loanType", i."dueDate",
              i."amount" - COALESCE((SELECT SUM(r."amount") FROM "loan_recoveries" r
                                      WHERE r."installmentId" = i."id" AND r."reversedAt" IS NULL), 0) AS outstanding
@@ -1324,28 +1632,46 @@ export class PayrollRunsService extends TenantCrudService {
   /** planRecoveries, looking employee names up only when it has to refuse. */
   private async planRecoveriesOrExplain(
     tx: Prisma.TransactionClient,
-    lines: { id: string; employeeId: string; loanDeduction: unknown; advanceDeduction: unknown }[],
+    lines: {
+      id: string;
+      employeeId: string;
+      loanDeduction: unknown;
+      advanceDeduction: unknown;
+    }[],
     installments: OutstandingInstallment[],
   ) {
     try {
-      return this.planRecoveries(lines, installments.map((i) => ({ ...i })), new Map());
+      return this.planRecoveries(
+        lines,
+        installments.map((i) => ({ ...i })),
+        new Map(),
+      );
     } catch (e) {
       if (!(e instanceof ConflictException)) throw e;
       const emps = await tx.employee.findMany({
         where: { id: { in: lines.map((l) => l.employeeId) } },
         select: { id: true, name: true, employeeNumber: true },
       });
-      const names = new Map(emps.map((x) => [x.id, x.employeeNumber ? `${x.employeeNumber} ${x.name}` : x.name]));
+      const names = new Map(
+        emps.map((x) => [
+          x.id,
+          x.employeeNumber ? `${x.employeeNumber} ${x.name}` : x.name,
+        ]),
+      );
       return this.planRecoveries(lines, installments, names);
     }
   }
 
   private assertPostable(run: any, status: string) {
     if (status === 'Cancelled') {
-      throw new ConflictException(`Payroll run ${this.label(run)} is cancelled and cannot be posted.`);
+      throw new ConflictException(
+        `Payroll run ${this.label(run)} is cancelled and cannot be posted.`,
+      );
     }
     if (status !== OPEN) {
-      throw new ConflictException(`Payroll run ${this.label(run)} is already posted.`);
+      throw new ConflictException(
+        `Payroll run ${this.label(run)} is already posted.`,
+      );
     }
   }
 
@@ -1445,7 +1771,12 @@ export class PayrollRunsService extends TenantCrudService {
       );
 
       await tx.loanRecovery.updateMany({
-        where: { companyId, payrollRunId: runId, source: 'payroll', reversedAt: null },
+        where: {
+          companyId,
+          payrollRunId: runId,
+          source: 'payroll',
+          reversedAt: null,
+        },
         data: { reversedAt: new Date(), reversedById: userId },
       });
 
@@ -1457,7 +1788,9 @@ export class PayrollRunsService extends TenantCrudService {
         ...updated,
         payPeriod: run.payPeriod ?? null,
         employeeCategory: run.employeeCategory ?? null,
-        journalEntry: run.journalEntry ? { ...run.journalEntry, status: 'REVERSED' } : null,
+        journalEntry: run.journalEntry
+          ? { ...run.journalEntry, status: 'REVERSED' }
+          : null,
         _count: run._count,
       };
     }, PAYROLL_TX);
@@ -1542,22 +1875,41 @@ export class PayrollAdjustmentsService extends TenantCrudService {
       _count: { select: { lines: true } },
     },
   };
-  constructor(prisma: PrismaService) { super(prisma); }
+  constructor(prisma: PrismaService) {
+    super(prisma);
+  }
 
   protected beforeWrite(dto: Record<string, unknown>): Record<string, unknown> {
     const out = super.beforeWrite(dto);
-    if (out.documentDate) out.documentDate = new Date(out.documentDate as string);
+    if (out.documentDate)
+      out.documentDate = new Date(out.documentDate as string);
     return out;
   }
 
   /** Pay period and category are bare UUIDs from the client: both must be this company's. */
   private async validateRefs(companyId: string, dto: any) {
     const [period, category] = await Promise.all([
-      dto.payPeriodId ? this.prisma.payPeriod.findFirst({ where: { id: dto.payPeriodId, companyId }, select: { id: true } }) : true,
-      dto.employeeCategoryId ? this.prisma.employeeCategory.findFirst({ where: { id: dto.employeeCategoryId, companyId }, select: { id: true } }) : true,
+      dto.payPeriodId
+        ? this.prisma.payPeriod.findFirst({
+            where: { id: dto.payPeriodId, companyId },
+            select: { id: true },
+          })
+        : true,
+      dto.employeeCategoryId
+        ? this.prisma.employeeCategory.findFirst({
+            where: { id: dto.employeeCategoryId, companyId },
+            select: { id: true },
+          })
+        : true,
     ]);
-    if (!period) throw new BadRequestException('The selected Pay Period does not exist in this company.');
-    if (!category) throw new BadRequestException('The selected Employee Category does not exist in this company.');
+    if (!period)
+      throw new BadRequestException(
+        'The selected Pay Period does not exist in this company.',
+      );
+    if (!category)
+      throw new BadRequestException(
+        'The selected Employee Category does not exist in this company.',
+      );
   }
 
   async create(companyId: string, dto: any) {
@@ -1575,21 +1927,36 @@ export class PayrollAdjustmentsService extends TenantCrudService {
     return this.prisma.payrollAdjustmentLine.findMany({
       where: { adjustmentId },
       orderBy: { ordering: 'asc' },
-      include: { employee: { select: { id: true, name: true, employeeNumber: true } } },
+      include: {
+        employee: { select: { id: true, name: true, employeeNumber: true } },
+      },
     });
   }
 
-  async replaceLines(companyId: string, adjustmentId: string, dto: ReplacePayrollAdjustmentLinesDto) {
-    const doc = await this.findOne(companyId, adjustmentId) as any;
+  async replaceLines(
+    companyId: string,
+    adjustmentId: string,
+    dto: ReplacePayrollAdjustmentLinesDto,
+  ) {
+    const doc = (await this.findOne(companyId, adjustmentId)) as any;
     // Every row must be one of this company's employees — and, on a
     // category document, one of that category's — or Generate would apply
     // the line to someone the document was never meant for.
     const ids = [...new Set(dto.rows.map((r) => r.employeeId))];
     if (ids.length !== dto.rows.length) {
-      throw new BadRequestException('The same employee appears twice in this document. Remove the duplicate row.');
+      throw new BadRequestException(
+        'The same employee appears twice in this document. Remove the duplicate row.',
+      );
     }
     const inScope = await this.prisma.employee.findMany({
-      where: { companyId, id: { in: ids }, deletedAt: null, ...(doc.employeeCategoryId ? { employeeCategoryId: doc.employeeCategoryId } : {}) },
+      where: {
+        companyId,
+        id: { in: ids },
+        deletedAt: null,
+        ...(doc.employeeCategoryId
+          ? { employeeCategoryId: doc.employeeCategoryId }
+          : {}),
+      },
       select: { id: true },
     });
     if (inScope.length !== ids.length) {
@@ -1641,7 +2008,13 @@ export class EmployeeLoansService extends TenantCrudService {
     entityName: 'Employee loan',
     orderBy: { documentDate: 'desc' },
     searchFields: ['code'],
-    filterableFields: ['isActive', 'status', 'employeeId', 'loanTypeId', 'approved'],
+    filterableFields: [
+      'isActive',
+      'status',
+      'employeeId',
+      'loanTypeId',
+      'approved',
+    ],
     uniqueBy: ['code'],
     include: {
       employee: { select: { id: true, name: true, employeeNumber: true } },
@@ -1649,12 +2022,16 @@ export class EmployeeLoansService extends TenantCrudService {
       installments: { orderBy: { ordering: 'asc' } },
     },
   };
-  constructor(prisma: PrismaService) { super(prisma); }
+  constructor(prisma: PrismaService) {
+    super(prisma);
+  }
 
   protected beforeWrite(dto: Record<string, unknown>): Record<string, unknown> {
     const out = super.beforeWrite(dto);
-    if (out.documentDate) out.documentDate = new Date(out.documentDate as string);
-    if (out.effectiveDate) out.effectiveDate = new Date(out.effectiveDate as string);
+    if (out.documentDate)
+      out.documentDate = new Date(out.documentDate as string);
+    if (out.effectiveDate)
+      out.effectiveDate = new Date(out.effectiveDate as string);
     return out;
   }
 
@@ -1676,10 +2053,17 @@ export class EmployeeLoansService extends TenantCrudService {
     // recovered any of them, that would erase what was already collected, so
     // the schedule is frozen from the first recovery on (the FK from
     // loan_recoveries refuses the delete anyway; this says why).
-    if (reschedules) await this.assertScheduleUntouched(companyId, id, 'change the amount, installments or effective date of');
+    if (reschedules)
+      await this.assertScheduleUntouched(
+        companyId,
+        id,
+        'change the amount, installments or effective date of',
+      );
     await super.update(companyId, id, dto);
     if (reschedules) {
-      const fresh = await this.prisma.employeeLoan.findFirst({ where: { id, companyId } });
+      const fresh = await this.prisma.employeeLoan.findFirst({
+        where: { id, companyId },
+      });
       if (fresh?.noOfInstallments && fresh.effectiveDate) {
         await this.generateInstallments(companyId, id);
       }
@@ -1689,11 +2073,20 @@ export class EmployeeLoansService extends TenantCrudService {
 
   async getInstallments(companyId: string, loanId: string) {
     await this.findOne(companyId, loanId);
-    return this.prisma.employeeLoanInstallment.findMany({ where: { loanId }, orderBy: { ordering: 'asc' } });
+    return this.prisma.employeeLoanInstallment.findMany({
+      where: { loanId },
+      orderBy: { ordering: 'asc' },
+    });
   }
 
-  private async assertScheduleUntouched(companyId: string, loanId: string, action: string) {
-    const recovered = await this.prisma.loanRecovery.count({ where: { companyId, loanId } });
+  private async assertScheduleUntouched(
+    companyId: string,
+    loanId: string,
+    action: string,
+  ) {
+    const recovered = await this.prisma.loanRecovery.count({
+      where: { companyId, loanId },
+    });
     if (recovered) {
       throw new ConflictException(
         `Payroll has already recovered installments of this loan, so you can no longer ${action} it. ` +
@@ -1707,9 +2100,17 @@ export class EmployeeLoansService extends TenantCrudService {
    * accepted: whether an installment is paid comes from the recovery ledger,
    * so a hand-typed "Paid" can never hide money that was not collected.
    */
-  async replaceInstallments(companyId: string, loanId: string, dto: ReplaceLoanInstallmentsDto) {
+  async replaceInstallments(
+    companyId: string,
+    loanId: string,
+    dto: ReplaceLoanInstallmentsDto,
+  ) {
     await this.findOne(companyId, loanId);
-    await this.assertScheduleUntouched(companyId, loanId, 'edit the installment schedule of');
+    await this.assertScheduleUntouched(
+      companyId,
+      loanId,
+      'edit the installment schedule of',
+    );
     await this.prisma.$transaction([
       this.prisma.employeeLoanInstallment.deleteMany({ where: { loanId } }),
       this.prisma.employeeLoanInstallment.createMany({
@@ -1735,11 +2136,14 @@ export class EmployeeLoansService extends TenantCrudService {
    * target month's length so e.g. a Jan-31 start doesn't skip April into May.
    */
   private async generateInstallments(companyId: string, loanId: string) {
-    const loan = await this.prisma.employeeLoan.findFirst({ where: { id: loanId, companyId } });
+    const loan = await this.prisma.employeeLoan.findFirst({
+      where: { id: loanId, companyId },
+    });
     if (!loan || !loan.noOfInstallments || !loan.effectiveDate) return;
-    const perMonth = loan.amountPerMonth != null
-      ? Number(loan.amountPerMonth)
-      : Number(loan.loanAmount) / loan.noOfInstallments;
+    const perMonth =
+      loan.amountPerMonth != null
+        ? Number(loan.amountPerMonth)
+        : Number(loan.loanAmount) / loan.noOfInstallments;
 
     const start = new Date(loan.effectiveDate);
     const startYear = start.getUTCFullYear();
@@ -1748,8 +2152,12 @@ export class EmployeeLoansService extends TenantCrudService {
 
     const rows = Array.from({ length: loan.noOfInstallments }, (_, i) => {
       const targetMonth = startMonth + i;
-      const daysInTargetMonth = new Date(Date.UTC(startYear, targetMonth + 1, 0)).getUTCDate();
-      const due = new Date(Date.UTC(startYear, targetMonth, Math.min(startDay, daysInTargetMonth)));
+      const daysInTargetMonth = new Date(
+        Date.UTC(startYear, targetMonth + 1, 0),
+      ).getUTCDate();
+      const due = new Date(
+        Date.UTC(startYear, targetMonth, Math.min(startDay, daysInTargetMonth)),
+      );
       return {
         loanId,
         ordering: i,

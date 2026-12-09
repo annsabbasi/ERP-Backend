@@ -1,5 +1,4 @@
 import {
-  COA_CODE_MAX_LEVEL,
   computeNextChildCode,
   validateChildCodePrefix,
   validateHierarchicalCode,
@@ -19,20 +18,34 @@ describe('coa-code.util — Pure Numeric 2-Digit Hierarchy', () => {
     });
 
     it('rejects level 8 codes (16 digits)', () => {
-      expect(() => validateHierarchicalCode('1001020304050607')).toThrow(BadRequestException);
+      expect(() => validateHierarchicalCode('1001020304050607')).toThrow(
+        BadRequestException,
+      );
     });
 
     it('rejects odd digit counts or invalid lengths', () => {
       expect(() => validateHierarchicalCode('1')).toThrow(BadRequestException);
-      expect(() => validateHierarchicalCode('100')).toThrow(BadRequestException);
-      expect(() => validateHierarchicalCode('10001')).toThrow(BadRequestException);
+      expect(() => validateHierarchicalCode('100')).toThrow(
+        BadRequestException,
+      );
+      expect(() => validateHierarchicalCode('10001')).toThrow(
+        BadRequestException,
+      );
     });
 
     it('rejects letters, hyphens and special characters', () => {
-      expect(() => validateHierarchicalCode('10-01')).toThrow(BadRequestException);
-      expect(() => validateHierarchicalCode('10AB')).toThrow(BadRequestException);
-      expect(() => validateHierarchicalCode('10.01')).toThrow(BadRequestException);
-      expect(() => validateHierarchicalCode('10_01')).toThrow(BadRequestException);
+      expect(() => validateHierarchicalCode('10-01')).toThrow(
+        BadRequestException,
+      );
+      expect(() => validateHierarchicalCode('10AB')).toThrow(
+        BadRequestException,
+      );
+      expect(() => validateHierarchicalCode('10.01')).toThrow(
+        BadRequestException,
+      );
+      expect(() => validateHierarchicalCode('10_01')).toThrow(
+        BadRequestException,
+      );
     });
   });
 
@@ -47,13 +60,21 @@ describe('coa-code.util — Pure Numeric 2-Digit Hierarchy', () => {
     });
 
     it('rejects children that do not match parent code', () => {
-      expect(() => validateChildCodePrefix('2001', '10')).toThrow(BadRequestException);
-      expect(() => validateChildCodePrefix('302001', '3010')).toThrow(BadRequestException);
+      expect(() => validateChildCodePrefix('2001', '10')).toThrow(
+        BadRequestException,
+      );
+      expect(() => validateChildCodePrefix('302001', '3010')).toThrow(
+        BadRequestException,
+      );
     });
 
     it('rejects multiple level jumps or single digit extensions', () => {
-      expect(() => validateChildCodePrefix('30100101', '3010')).toThrow(BadRequestException);
-      expect(() => validateChildCodePrefix('30101', '3010')).toThrow(BadRequestException);
+      expect(() => validateChildCodePrefix('30100101', '3010')).toThrow(
+        BadRequestException,
+      );
+      expect(() => validateChildCodePrefix('30101', '3010')).toThrow(
+        BadRequestException,
+      );
     });
   });
 
@@ -74,9 +95,9 @@ describe('coa-code.util — Pure Numeric 2-Digit Hierarchy', () => {
     });
 
     it('rejects generating child for level 7 parent', () => {
-      expect(() =>
-        computeNextChildCode('10010203040506', []),
-      ).toThrow(BadRequestException);
+      expect(() => computeNextChildCode('10010203040506', [])).toThrow(
+        BadRequestException,
+      );
     });
 
     it('generates dynamic root codes without type bias', () => {

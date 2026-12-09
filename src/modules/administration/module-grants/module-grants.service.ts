@@ -1,5 +1,14 @@
-import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
-import { ApprovalDecision, ApprovalRequestStatus, Prisma } from '@prisma/client';
+import {
+  BadRequestException,
+  ConflictException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
+import {
+  ApprovalDecision,
+  ApprovalRequestStatus,
+  Prisma,
+} from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 import { ApprovalsService } from '../approvals/approvals.service';
 import {
@@ -45,13 +54,21 @@ export class ModuleGrantsService {
     actor: GrantActor,
     dto: { userId: string; moduleId: string; remarks?: string },
   ) {
-    const { user, module } = await this.validate(companyId, dto.userId, dto.moduleId);
+    const { user, module } = await this.validate(
+      companyId,
+      dto.userId,
+      dto.moduleId,
+    );
 
     const already = await this.prisma.userModule.findUnique({
-      where: { userId_moduleId: { userId: dto.userId, moduleId: dto.moduleId } },
+      where: {
+        userId_moduleId: { userId: dto.userId, moduleId: dto.moduleId },
+      },
     });
     if (already) {
-      throw new ConflictException(`${user.email} already has the ${module.name} module.`);
+      throw new ConflictException(
+        `${user.email} already has the ${module.name} module.`,
+      );
     }
 
     const pending = await this.findPending(companyId, dto.userId, dto.moduleId);
@@ -69,7 +86,12 @@ export class ModuleGrantsService {
     };
 
     if (actor.isSuperAdmin) {
-      return this.recordAutoApproved(companyId, actor.sub, snapshot, dto.remarks);
+      return this.recordAutoApproved(
+        companyId,
+        actor.sub,
+        snapshot,
+        dto.remarks,
+      );
     }
 
     const outcome = await this.approvals.submit(companyId, actor.sub, {
@@ -112,13 +134,21 @@ export class ModuleGrantsService {
     actor: GrantActor,
     dto: { userId: string; moduleId: string },
   ): Promise<void> {
-    const { user, module } = await this.validate(companyId, dto.userId, dto.moduleId);
+    const { user, module } = await this.validate(
+      companyId,
+      dto.userId,
+      dto.moduleId,
+    );
 
     const already = await this.prisma.userModule.findUnique({
-      where: { userId_moduleId: { userId: dto.userId, moduleId: dto.moduleId } },
+      where: {
+        userId_moduleId: { userId: dto.userId, moduleId: dto.moduleId },
+      },
     });
     if (already) {
-      throw new ConflictException(`${user.email} already has the ${module.name} module.`);
+      throw new ConflictException(
+        `${user.email} already has the ${module.name} module.`,
+      );
     }
 
     const pending = await this.findPending(companyId, dto.userId, dto.moduleId);
@@ -160,7 +190,11 @@ export class ModuleGrantsService {
   /** Pending grant requests for one company. */
   async pending(companyId: string) {
     return this.prisma.approvalRequest.findMany({
-      where: { companyId, documentType: USER_MODULE_GRANT, status: ApprovalRequestStatus.PENDING },
+      where: {
+        companyId,
+        documentType: USER_MODULE_GRANT,
+        status: ApprovalRequestStatus.PENDING,
+      },
       include: {
         originator: { select: { id: true, name: true, email: true } },
         company: { select: { id: true, name: true, slug: true } },
@@ -177,7 +211,10 @@ export class ModuleGrantsService {
    */
   async pendingAcrossCompanies() {
     return this.prisma.approvalRequest.findMany({
-      where: { documentType: USER_MODULE_GRANT, status: ApprovalRequestStatus.PENDING },
+      where: {
+        documentType: USER_MODULE_GRANT,
+        status: ApprovalRequestStatus.PENDING,
+      },
       include: {
         originator: { select: { id: true, name: true, email: true } },
         company: { select: { id: true, name: true, slug: true } },
@@ -188,12 +225,23 @@ export class ModuleGrantsService {
 
   /** Removes access. Revocation is a delete, because a row means access. */
   async revoke(companyId: string, userId: string, moduleId: string) {
-    const { user } = await this.validate(companyId, userId, moduleId, { requireEnabled: false });
+    const { user } = await this.validate(companyId, userId, moduleId, {
+      requireEnabled: false,
+    });
     const existing = await this.prisma.userModule.findUnique({
       where: { userId_moduleId: { userId, moduleId } },
     });
-    if (!existing) throw new NotFoundException(`${user.email} does not have that module.`);
-    await this.prisma.userModule.delete({ where: { userId_moduleId: { userId, moduleId } } });
+    if (!existing)
+      throw new NotFoundException(`${user.email} does not have that module.`);
+    await this.prisma.$transaction([
+      this.prisma.userModule.delete({
+        where: { userId_moduleId: { userId, moduleId } },
+      }),
+      this.prisma.user.update({
+        where: { id: userId },
+        data: { authzVersion: { increment: 1 } },
+      }),
+    ]);
     return { userId, moduleId, message: 'Module access removed' };
   }
 
@@ -222,16 +270,20 @@ export class ModuleGrantsService {
           originatorId: approverId,
           status: ApprovalRequestStatus.APPROVED,
           currentStageOrder: stage.ordering,
-          remarks: remarks ?? 'Granted by a platform operator; no separate approval required.',
+          remarks:
+            remarks ??
+            'Granted by a platform operator; no separate approval required.',
           documentSnapshot: snapshot as unknown as Prisma.InputJsonValue,
           resolvedAt: new Date(),
           stages: {
-            create: [{
-              stageId: stage.stageId,
-              ordering: stage.ordering,
-              status: ApprovalRequestStatus.APPROVED,
-              resolvedAt: new Date(),
-            }],
+            create: [
+              {
+                stageId: stage.stageId,
+                ordering: stage.ordering,
+                status: ApprovalRequestStatus.APPROVED,
+                resolvedAt: new Date(),
+              },
+            ],
           },
         },
         include: { stages: true },
@@ -252,6 +304,10 @@ export class ModuleGrantsService {
         data: [{ userId: snapshot.userId, moduleId: snapshot.moduleId }],
         skipDuplicates: true,
       });
+      await tx.user.update({
+        where: { id: snapshot.userId },
+        data: { authzVersion: { increment: 1 } },
+      });
 
       return { autoApproved: true, required: true, requests: [request] };
     });
@@ -264,7 +320,10 @@ export class ModuleGrantsService {
    * seeds one per company; this creates it if a company predates that, so a
    * platform operator is never blocked by setup they did not know was missing.
    */
-  private async ensureAutoApprovalTemplate(tx: Prisma.TransactionClient, companyId: string) {
+  private async ensureAutoApprovalTemplate(
+    tx: Prisma.TransactionClient,
+    companyId: string,
+  ) {
     const existing = await tx.approvalTemplate.findFirst({
       where: { companyId, documentTypes: { has: USER_MODULE_GRANT } },
       include: { stages: { orderBy: { ordering: 'asc' } } },
@@ -272,7 +331,9 @@ export class ModuleGrantsService {
     if (existing?.stages.length) return existing;
 
     const stage =
-      (await tx.approvalStage.findFirst({ where: { companyId, name: 'Platform Operator' } })) ??
+      (await tx.approvalStage.findFirst({
+        where: { companyId, name: 'Platform Operator' },
+      })) ??
       (await tx.approvalStage.create({
         data: {
           companyId,
@@ -286,14 +347,18 @@ export class ModuleGrantsService {
       await tx.approvalTemplateStage.create({
         data: { templateId: existing.id, stageId: stage.id, ordering: 0 },
       });
-      return { ...existing, stages: [{ stageId: stage.id, ordering: 0 }] } as typeof existing;
+      return {
+        ...existing,
+        stages: [{ stageId: stage.id, ordering: 0 }],
+      } as typeof existing;
     }
 
     const template = await tx.approvalTemplate.create({
       data: {
         companyId,
         name: 'Module Access Grant',
-        description: 'Module access for a user is approved by the platform operator.',
+        description:
+          'Module access for a user is approved by the platform operator.',
         documentTypes: [USER_MODULE_GRANT],
         stages: { create: [{ stageId: stage.id, ordering: 0 }] },
       },

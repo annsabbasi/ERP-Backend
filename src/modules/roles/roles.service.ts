@@ -1,12 +1,18 @@
 import {
   BadRequestException,
+  ForbiddenException,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
 import { PermissionScope, Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
-import { PermissionResolverService } from '../permissions/permission-resolver.service';
-import { AuditService } from '../audit/audit.service';
+import {
+  PermissionResolverService,
+  ResolvedPermission,
+  SCOPE_ORDER,
+} from '../permissions/permission-resolver.service';
+import { SessionControlService } from '../permissions/session-control.service';
+import { writeAuditEvent } from '../audit/audit-writer';
 import {
   CloneRoleDto,
   CreateRoleDto,
@@ -14,23 +20,26 @@ import {
   UpdateRoleDto,
 } from './dto/create-role.dto';
 
-interface AuditContext {
+export interface RoleActor {
   actorId: string | null;
+  isSuperAdmin?: boolean;
   ip?: string;
 }
 
 /**
  * Roles + their attached permissions and permission sets.
  *
- * Every mutation writes an `ActivityLog` entry under module="iam" so the
- * Audit & Compliance module can render a per-role change history later.
+ * Every mutation is audited in its own transaction and mirrored to
+ * `ActivityLog` under module="iam". A role can only be given keys the actor
+ * holds, and its holders' open sessions pick up any change on their next
+ * request.
  */
 @Injectable()
 export class RolesService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly resolver: PermissionResolverService,
-    private readonly audit: AuditService,
+    private readonly sessions: SessionControlService,
   ) {}
 
   findAll(companyId: string) {
@@ -50,11 +59,18 @@ export class RolesService {
     return role;
   }
 
-  async create(dto: CreateRoleDto, companyId: string, audit: AuditContext) {
+  async create(dto: CreateRoleDto, companyId: string, actor: RoleActor) {
     const conflict = await this.prisma.role.findFirst({
       where: { name: dto.name, companyId },
     });
-    if (conflict) throw new BadRequestException('Role name already exists in this company');
+    if (conflict)
+      throw new BadRequestException('Role name already exists in this company');
+
+    const defaultScope = dto.defaultScope ?? PermissionScope.ALL;
+    await this.assertActorHolds(actor, [
+      ...this.requested(dto.permissions ?? [], defaultScope),
+      ...(await this.setContents(dto.permissionSetIds ?? [], companyId)),
+    ]);
 
     const role = await this.prisma.$transaction(async (tx) => {
       const created = await tx.role.create({
@@ -64,36 +80,67 @@ export class RolesService {
           companyId,
           domain: dto.domain,
           isDefault: dto.isDefault ?? false,
-          defaultScope: dto.defaultScope ?? PermissionScope.ALL,
+          defaultScope,
         },
       });
 
       if (dto.permissions?.length) {
-        await this.writeRolePermissions(tx, created.id, dto.permissions, created.defaultScope);
+        await this.writeRolePermissions(
+          tx,
+          created.id,
+          dto.permissions,
+          created.defaultScope,
+        );
       }
       if (dto.permissionSetIds?.length) {
-        await this.attachPermissionSets(tx, created.id, dto.permissionSetIds, companyId);
+        await this.attachPermissionSets(
+          tx,
+          created.id,
+          dto.permissionSetIds,
+          companyId,
+        );
       }
+      await this.log(
+        tx,
+        companyId,
+        actor,
+        'role.created',
+        created.id,
+        undefined,
+        {
+          name: created.name,
+          permissions: dto.permissions ?? [],
+          permissionSetIds: dto.permissionSetIds ?? [],
+        },
+      );
       return created;
-    });
-
-    await this.recordActivity({
-      companyId,
-      actorId: audit.actorId,
-      action: 'role.created',
-      ip: audit.ip,
-      details: { roleId: role.id, name: role.name },
     });
 
     return this.findOne(role.id, companyId);
   }
 
-  async clone(sourceRoleId: string, dto: CloneRoleDto, companyId: string, audit: AuditContext) {
+  async clone(
+    sourceRoleId: string,
+    dto: CloneRoleDto,
+    companyId: string,
+    actor: RoleActor,
+  ) {
     const source = await this.findOne(sourceRoleId, companyId);
     const conflict = await this.prisma.role.findFirst({
       where: { name: dto.name, companyId },
     });
-    if (conflict) throw new BadRequestException('Role name already exists in this company');
+    if (conflict)
+      throw new BadRequestException('Role name already exists in this company');
+
+    await this.assertActorHolds(actor, [
+      ...source.rolePermissions.map((rp) => ({
+        key: rp.permission.key,
+        scope: rp.scope,
+      })),
+      ...source.rolePermissionSets.flatMap((rs) =>
+        rs.set.items.map((i) => ({ key: i.permission.key, scope: i.scope })),
+      ),
+    ]);
 
     const cloned = await this.prisma.$transaction(async (tx) => {
       const role = await tx.role.create({
@@ -127,29 +174,56 @@ export class RolesService {
           skipDuplicates: true,
         });
       }
+      await this.log(tx, companyId, actor, 'role.cloned', role.id, undefined, {
+        sourceRoleId: source.id,
+        sourceName: source.name,
+        name: role.name,
+      });
       return role;
-    });
-
-    await this.recordActivity({
-      companyId,
-      actorId: audit.actorId,
-      action: 'role.cloned',
-      ip: audit.ip,
-      details: { sourceRoleId: source.id, sourceName: source.name, newRoleId: cloned.id, newName: cloned.name },
     });
 
     return this.findOne(cloned.id, companyId);
   }
 
-  async update(id: string, dto: UpdateRoleDto, companyId: string, audit: AuditContext) {
+  async update(
+    id: string,
+    dto: UpdateRoleDto,
+    companyId: string,
+    actor: RoleActor,
+  ) {
     const before = await this.findOne(id, companyId);
 
     if (dto.name && dto.name !== before.name) {
       const conflict = await this.prisma.role.findFirst({
         where: { name: dto.name, companyId, id: { not: id } },
       });
-      if (conflict) throw new BadRequestException('Role name already exists in this company');
+      if (conflict)
+        throw new BadRequestException(
+          'Role name already exists in this company',
+        );
     }
+
+    const defaultScope = dto.defaultScope ?? before.defaultScope;
+    const held = new Map(
+      before.rolePermissions.map((rp) => [rp.permission.key, rp.scope]),
+    );
+    const widened = (p: ResolvedPermission) => {
+      const current = held.get(p.key);
+      return !current || SCOPE_ORDER[p.scope] > SCOPE_ORDER[current];
+    };
+    const attachedSets = new Set(
+      before.rolePermissionSets.map((rs) => rs.setId),
+    );
+    await this.assertActorHolds(actor, [
+      ...this.requested(dto.permissions ?? [], defaultScope).filter(widened),
+      ...(await this.setContents(
+        (dto.permissionSetIds ?? []).filter((s) => !attachedSets.has(s)),
+        companyId,
+      )),
+    ]);
+
+    const accessChanged =
+      dto.permissions !== undefined || dto.permissionSetIds !== undefined;
 
     await this.prisma.$transaction(async (tx) => {
       await tx.role.update({
@@ -165,43 +239,73 @@ export class RolesService {
 
       if (dto.permissions !== undefined) {
         await tx.rolePermission.deleteMany({ where: { roleId: id } });
-        await this.writeRolePermissions(
-          tx,
-          id,
-          dto.permissions,
-          dto.defaultScope ?? before.defaultScope,
-        );
+        await this.writeRolePermissions(tx, id, dto.permissions, defaultScope);
       }
 
       if (dto.permissionSetIds !== undefined) {
         await tx.rolePermissionSet.deleteMany({ where: { roleId: id } });
         if (dto.permissionSetIds.length) {
-          await this.attachPermissionSets(tx, id, dto.permissionSetIds, companyId);
+          await this.attachPermissionSets(
+            tx,
+            id,
+            dto.permissionSetIds,
+            companyId,
+          );
         }
       }
-    });
 
-    await this.recordActivity({
-      companyId,
-      actorId: audit.actorId,
-      action: 'role.updated',
-      ip: audit.ip,
-      details: { roleId: id, fields: Object.keys(dto) },
+      if (accessChanged) {
+        await this.sessions.refreshAccess(
+          { userRoles: { some: { roleId: id } } },
+          tx,
+        );
+      }
+      await this.log(
+        tx,
+        companyId,
+        actor,
+        'role.updated',
+        id,
+        this.snapshot(before),
+        {
+          name: dto.name ?? before.name,
+          defaultScope,
+          ...(dto.permissions !== undefined
+            ? { permissions: dto.permissions }
+            : {}),
+          ...(dto.permissionSetIds !== undefined
+            ? { permissionSetIds: dto.permissionSetIds }
+            : {}),
+        },
+      );
     });
 
     return this.findOne(id, companyId);
   }
 
-  async remove(id: string, companyId: string, audit: AuditContext) {
+  async remove(id: string, companyId: string, actor: RoleActor) {
     const role = await this.findOne(id, companyId);
-    await this.prisma.role.delete({ where: { id } });
-
-    await this.recordActivity({
-      companyId,
-      actorId: audit.actorId,
-      action: 'role.deleted',
-      ip: audit.ip,
-      details: { roleId: id, name: role.name },
+    await this.prisma.$transaction(async (tx) => {
+      const holders = await tx.userRole.findMany({
+        where: { roleId: id },
+        select: { userId: true },
+      });
+      await tx.role.delete({ where: { id } });
+      if (holders.length) {
+        await this.sessions.refreshAccess(
+          { id: { in: holders.map((h) => h.userId) } },
+          tx,
+        );
+      }
+      await this.log(
+        tx,
+        companyId,
+        actor,
+        'role.deleted',
+        id,
+        this.snapshot(role),
+        undefined,
+      );
     });
 
     return { message: `Role ${id} deleted` };
@@ -231,13 +335,69 @@ export class RolesService {
       where: { id: userId, OR: [{ companyId }, { isSuperAdmin: true }] },
       select: { id: true, companyId: true, isSuperAdmin: true },
     });
-    if (!user) throw new NotFoundException(`User ${userId} not found in this company`);
+    if (!user)
+      throw new NotFoundException(`User ${userId} not found in this company`);
 
     const resolved = await this.resolver.resolveForUser(userId);
     return { userId, permissions: resolved };
   }
 
   // ── INTERNAL ───────────────────────────────────────────────────────────────
+  private async assertActorHolds(
+    actor: RoleActor,
+    wanted: ResolvedPermission[],
+  ) {
+    if (!actor.actorId)
+      throw new ForbiddenException('Role changes need a signed-in user.');
+    const missing = await this.resolver.missingForActor(
+      { sub: actor.actorId, isSuperAdmin: actor.isSuperAdmin },
+      wanted,
+    );
+    if (missing.length) {
+      throw new ForbiddenException(
+        `You cannot give a role permissions you do not hold yourself: ${missing.join(', ')}`,
+      );
+    }
+  }
+
+  private requested(
+    items: RolePermissionAssignmentDto[],
+    defaultScope: PermissionScope,
+  ): ResolvedPermission[] {
+    return items.map((i) => ({
+      key: i.permissionKey,
+      scope: i.scope ?? defaultScope,
+    }));
+  }
+
+  private async setContents(
+    setIds: string[],
+    companyId: string,
+  ): Promise<ResolvedPermission[]> {
+    if (!setIds.length) return [];
+    const sets = await this.prisma.permissionSet.findMany({
+      where: { id: { in: setIds }, OR: [{ isSystem: true }, { companyId }] },
+      include: {
+        items: { include: { permission: { select: { key: true } } } },
+      },
+    });
+    return sets.flatMap((s) =>
+      s.items.map((i) => ({ key: i.permission.key, scope: i.scope })),
+    );
+  }
+
+  private snapshot(role: Awaited<ReturnType<RolesService['findOne']>>) {
+    return {
+      name: role.name,
+      defaultScope: role.defaultScope,
+      permissions: role.rolePermissions.map((rp) => ({
+        permissionKey: rp.permission.key,
+        scope: rp.scope,
+      })),
+      permissionSetIds: role.rolePermissionSets.map((rs) => rs.setId),
+    };
+  }
+
   private async writeRolePermissions(
     tx: Prisma.TransactionClient,
     roleId: string,
@@ -246,11 +406,15 @@ export class RolesService {
   ) {
     if (!items.length) return;
     const keys = items.map((i) => i.permissionKey);
-    const perms = await tx.permission.findMany({ where: { key: { in: keys } } });
+    const perms = await tx.permission.findMany({
+      where: { key: { in: keys } },
+    });
     const byKey = new Map(perms.map((p) => [p.key, p.id]));
     const missing = keys.filter((k) => !byKey.has(k));
     if (missing.length) {
-      throw new BadRequestException(`Unknown permission keys: ${missing.join(', ')}`);
+      throw new BadRequestException(
+        `Unknown permission keys: ${missing.join(', ')}`,
+      );
     }
 
     await tx.rolePermission.createMany({
@@ -279,7 +443,9 @@ export class RolesService {
     const valid = new Set(sets.map((s) => s.id));
     const invalid = setIds.filter((s) => !valid.has(s));
     if (invalid.length) {
-      throw new BadRequestException(`Permission sets not found: ${invalid.join(', ')}`);
+      throw new BadRequestException(
+        `Permission sets not found: ${invalid.join(', ')}`,
+      );
     }
     await tx.rolePermissionSet.createMany({
       data: setIds.map((setId) => ({ roleId, setId })),
@@ -287,24 +453,34 @@ export class RolesService {
     });
   }
 
-  private async recordActivity(params: {
-    companyId: string;
-    actorId: string | null;
-    action: string;
-    ip?: string;
-    details: Prisma.InputJsonValue;
-  }) {
-    const refId = (params.details as any)?.roleId as string | undefined;
-    await this.audit.record({
-      companyId: params.companyId,
-      actorId: params.actorId,
-      action: params.action,
+  private async log(
+    tx: Prisma.TransactionClient,
+    companyId: string,
+    actor: RoleActor,
+    action: string,
+    roleId: string,
+    before: unknown,
+    after: unknown,
+  ) {
+    await writeAuditEvent(tx, {
+      companyId,
+      actorId: actor.actorId,
+      action,
       refType: 'role',
-      refId,
-      after: params.details,
-      ip: params.ip,
-      module: 'iam',
-      details: params.details,
+      refId: roleId,
+      before,
+      after,
+      ip: actor.ip,
+    });
+    await tx.activityLog.create({
+      data: {
+        companyId,
+        userId: actor.actorId ?? undefined,
+        action,
+        module: 'iam',
+        details: { roleId } as Prisma.InputJsonValue,
+        ipAddress: actor.ip,
+      },
     });
   }
 
@@ -312,7 +488,11 @@ export class RolesService {
     return {
       _count: { select: { userRoles: true } },
       rolePermissions: { include: { permission: true } },
-      rolePermissionSets: { include: { set: { include: { items: { include: { permission: true } } } } } },
+      rolePermissionSets: {
+        include: {
+          set: { include: { items: { include: { permission: true } } } },
+        },
+      },
     } as const;
   }
 }

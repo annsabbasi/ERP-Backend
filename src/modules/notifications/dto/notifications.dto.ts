@@ -1,4 +1,5 @@
 import {
+  ArrayMaxSize,
   IsArray,
   IsBoolean,
   IsEnum,
@@ -6,11 +7,13 @@ import {
   IsOptional,
   IsString,
   IsUrl,
+  MaxLength,
 } from 'class-validator';
 import { NotificationChannel, NotificationDigest } from '@prisma/client';
 
 export class UpsertPreferenceDto {
   @IsString()
+  @MaxLength(100)
   @IsOptional()
   category?: string; // defaults to "*"
 
@@ -27,14 +30,18 @@ export class UpsertPreferenceDto {
 
 export class CreateWebhookEndpointDto {
   @IsString()
+  @MaxLength(100)
   name: string;
 
   @IsUrl({ require_tld: false })
+  @MaxLength(2000)
   url: string;
 
   @IsArray()
   @IsString({ each: true })
   @IsOptional()
+  @ArrayMaxSize(100)
+  @MaxLength(100, { each: true })
   eventFilters?: string[];
 
   @IsBoolean()
@@ -45,15 +52,19 @@ export class CreateWebhookEndpointDto {
 export class UpdateWebhookEndpointDto {
   @IsString()
   @IsOptional()
+  @MaxLength(100)
   name?: string;
 
   @IsUrl({ require_tld: false })
   @IsOptional()
+  @MaxLength(2000)
   url?: string;
 
   @IsArray()
   @IsString({ each: true })
   @IsOptional()
+  @ArrayMaxSize(100)
+  @MaxLength(100, { each: true })
   eventFilters?: string[];
 
   @IsBoolean()
@@ -62,11 +73,13 @@ export class UpdateWebhookEndpointDto {
 
   @IsString()
   @IsOptional()
+  @MaxLength(256)
   secret?: string;
 }
 
 export class TestWebhookDto {
   @IsString()
+  @MaxLength(100)
   eventKey: string;
 
   @IsObject()

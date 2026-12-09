@@ -8,6 +8,8 @@ import { AppService } from './app.service';
 // Common
 import { TenantContextModule } from './common/context/tenant-context.module';
 import { JwtAuthGuard } from './common/guards/jwt-auth.guard';
+import { PasswordExpiryGuard } from './common/guards/password-expiry.guard';
+import { RequestContextInterceptor } from './common/context/request-context';
 import { PermissionsGuard } from './common/guards/permissions.guard';
 import { IdempotencyInterceptor } from './common/interceptors/idempotency.interceptor';
 
@@ -110,7 +112,9 @@ import { PayslipSchedulerModule } from './modules/hr/payslip-scheduler/payslip-s
     // Global authentication & authorization. Routes opt out via @Public()
     // and gate themselves via @RequirePermission(...).
     { provide: APP_GUARD, useClass: JwtAuthGuard },
+    { provide: APP_GUARD, useClass: PasswordExpiryGuard },
     { provide: APP_GUARD, useClass: PermissionsGuard },
+    { provide: APP_INTERCEPTOR, useClass: RequestContextInterceptor },
     // Replays a write that carries an Idempotency-Key it has already seen.
     // Registered globally but inert unless the header is present, so it costs
     // nothing on the routes that do not need it.

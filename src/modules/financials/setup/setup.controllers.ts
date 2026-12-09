@@ -36,7 +36,9 @@ export class CurrenciesController extends TenantCrudController({
   createDto: Dto.CreateCurrencyDto,
   updateDto: Dto.UpdateCurrencyDto,
 }) {
-  constructor(protected readonly service: S.CurrenciesService) { super(); }
+  constructor(protected readonly service: S.CurrenciesService) {
+    super();
+  }
 
   @ApiOperation({
     summary:
@@ -71,7 +73,9 @@ export class ExchangeRatesController extends TenantCrudController({
   createDto: Dto.CreateExchangeRateDto,
   updateDto: Dto.UpdateExchangeRateDto,
 }) {
-  constructor(protected readonly service: S.ExchangeRatesService) { super(); }
+  constructor(protected readonly service: S.ExchangeRatesService) {
+    super();
+  }
 
   @ApiOperation({ summary: 'Rate to apply for a currency on a date' })
   @RequirePermission('financials.exchange_rate.view')
@@ -88,7 +92,12 @@ export class ExchangeRatesController extends TenantCrudController({
       date ? new Date(date) : new Date(),
       base ?? 'USD',
     );
-    return { base: base ?? 'USD', target, date: date ?? null, rate: rate.toFixed(6) };
+    return {
+      base: base ?? 'USD',
+      target,
+      date: date ?? null,
+      rate: rate.toFixed(6),
+    };
   }
 
   @ApiOperation({ summary: 'Save a grid of rates in one call' })
@@ -118,7 +127,12 @@ export class ExchangeRatesController extends TenantCrudController({
     @Query('month', ParseIntPipe) month: number,
     @Query('base') base?: string,
   ) {
-    return this.service.monthGrid(user.companyId as string, year, month, base ?? 'USD');
+    return this.service.monthGrid(
+      user.companyId as string,
+      year,
+      month,
+      base ?? 'USD',
+    );
   }
 
   @ApiOperation({ summary: 'Clear one quote (currency + day)' })
@@ -130,7 +144,12 @@ export class ExchangeRatesController extends TenantCrudController({
     @Query('date') date: string,
     @Query('base') base?: string,
   ) {
-    return this.service.clearCell(user.companyId as string, target, date, base ?? 'USD');
+    return this.service.clearCell(
+      user.companyId as string,
+      target,
+      date,
+      base ?? 'USD',
+    );
   }
 }
 
@@ -143,7 +162,9 @@ export class PaymentTermsController extends TenantCrudController({
   createDto: Dto.CreatePaymentTermsDto,
   updateDto: Dto.UpdatePaymentTermsDto,
 }) {
-  constructor(protected readonly service: S.PaymentTermsService) { super(); }
+  constructor(protected readonly service: S.PaymentTermsService) {
+    super();
+  }
 }
 
 @ApiTags('Financials — Projects')
@@ -155,7 +176,9 @@ export class FinanceProjectsController extends TenantCrudController({
   createDto: Dto.CreateFinanceProjectDto,
   updateDto: Dto.UpdateFinanceProjectDto,
 }) {
-  constructor(protected readonly service: S.FinanceProjectsService) { super(); }
+  constructor(protected readonly service: S.FinanceProjectsService) {
+    super();
+  }
 }
 
 @ApiTags('Financials — Transaction Codes')
@@ -167,7 +190,9 @@ export class TransactionCodesController extends TenantCrudController({
   createDto: Dto.CreateTransactionCodeDto,
   updateDto: Dto.UpdateTransactionCodeDto,
 }) {
-  constructor(protected readonly service: S.TransactionCodesService) { super(); }
+  constructor(protected readonly service: S.TransactionCodesService) {
+    super();
+  }
 }
 
 @ApiTags('Financials — Tax Codes')
@@ -179,7 +204,9 @@ export class TaxCodesController extends TenantCrudController({
   createDto: Dto.CreateTaxCodeDto,
   updateDto: Dto.UpdateTaxCodeDto,
 }) {
-  constructor(protected readonly service: S.TaxCodesService) { super(); }
+  constructor(protected readonly service: S.TaxCodesService) {
+    super();
+  }
 }
 
 @ApiTags('Financials — Cash Flow Line Items')
@@ -191,7 +218,9 @@ export class CashFlowLineItemsController extends TenantCrudController({
   createDto: Dto.CreateCashFlowLineItemDto,
   updateDto: Dto.UpdateCashFlowLineItemDto,
 }) {
-  constructor(protected readonly service: S.CashFlowLineItemsService) { super(); }
+  constructor(protected readonly service: S.CashFlowLineItemsService) {
+    super();
+  }
 }
 
 @ApiTags('Financials — Banks')
@@ -203,7 +232,9 @@ export class BanksController extends TenantCrudController({
   createDto: Dto.CreateBankDto,
   updateDto: Dto.UpdateBankDto,
 }) {
-  constructor(protected readonly service: S.BanksService) { super(); }
+  constructor(protected readonly service: S.BanksService) {
+    super();
+  }
 }
 
 @ApiTags('Financials — House Bank Accounts')
@@ -215,7 +246,9 @@ export class HouseBankAccountsController extends TenantCrudController({
   createDto: Dto.CreateHouseBankAccountDto,
   updateDto: Dto.UpdateHouseBankAccountDto,
 }) {
-  constructor(protected readonly service: S.HouseBankAccountsService) { super(); }
+  constructor(protected readonly service: S.HouseBankAccountsService) {
+    super();
+  }
 }
 
 @ApiTags('Financials — Payment Methods')
@@ -227,7 +260,9 @@ export class PaymentMethodsController extends TenantCrudController({
   createDto: Dto.CreatePaymentMethodDto,
   updateDto: Dto.UpdatePaymentMethodDto,
 }) {
-  constructor(protected readonly service: S.PaymentMethodsService) { super(); }
+  constructor(protected readonly service: S.PaymentMethodsService) {
+    super();
+  }
 }
 
 @ApiTags('Financials — Dunning Terms')
@@ -239,7 +274,9 @@ export class DunningTermsController extends TenantCrudController({
   createDto: Dto.CreateDunningTermDto,
   updateDto: Dto.UpdateDunningTermDto,
 }) {
-  constructor(protected readonly service: S.DunningTermsService) { super(); }
+  constructor(protected readonly service: S.DunningTermsService) {
+    super();
+  }
 }
 
 // ─── COST ACCOUNTING ──────────────────────────────────────────────────────────
@@ -252,7 +289,9 @@ export class DimensionsController extends TenantCrudController({
   createDto: Dto.CreateDimensionDto,
   updateDto: Dto.UpdateDimensionDto,
 }) {
-  constructor(protected readonly service: S.DimensionsService) { super(); }
+  constructor(protected readonly service: S.DimensionsService) {
+    super();
+  }
 }
 
 @ApiTags('Financials — Cost Centers')
@@ -264,12 +303,19 @@ export class CostCentersController extends TenantCrudController({
   createDto: Dto.CreateCostCenterDto,
   updateDto: Dto.UpdateCostCenterDto,
 }) {
-  constructor(protected readonly service: S.CostCentersService) { super(); }
+  constructor(protected readonly service: S.CostCentersService) {
+    super();
+  }
 
-  @ApiOperation({ summary: 'Cost centers as a tree, optionally for one dimension' })
+  @ApiOperation({
+    summary: 'Cost centers as a tree, optionally for one dimension',
+  })
   @RequirePermission('financials.cost_center.view')
   @Get('hierarchy')
-  hierarchy(@CurrentUser() user: AuthedUser, @Query('dimensionId') dimensionId?: string) {
+  hierarchy(
+    @CurrentUser() user: AuthedUser,
+    @Query('dimensionId') dimensionId?: string,
+  ) {
     return this.service.hierarchy(user.companyId as string, dimensionId);
   }
 }
@@ -283,7 +329,9 @@ export class DistributionRulesController extends TenantCrudController({
   createDto: Dto.CreateDistributionRuleDto,
   updateDto: Dto.UpdateDistributionRuleDto,
 }) {
-  constructor(protected readonly service: S.DistributionRulesService) { super(); }
+  constructor(protected readonly service: S.DistributionRulesService) {
+    super();
+  }
 
   @ApiOperation({ summary: 'Preview how an amount splits across cost centers' })
   @RequirePermission('financials.distribution_rule.view')
@@ -298,7 +346,10 @@ export class DistributionRulesController extends TenantCrudController({
       id,
       new (await import('@prisma/client')).Prisma.Decimal(amount ?? 0),
     );
-    return parts.map((p) => ({ costCenterId: p.costCenterId, amount: p.amount.toFixed(2) }));
+    return parts.map((p) => ({
+      costCenterId: p.costCenterId,
+      amount: p.amount.toFixed(2),
+    }));
   }
 }
 
@@ -340,13 +391,18 @@ export class RecurringPostingsController extends TenantCrudController({
   createDto: Dto.CreateRecurringPostingDto,
   updateDto: Dto.UpdateRecurringPostingDto,
 }) {
-  constructor(protected readonly service: S.RecurringPostingsService) { super(); }
+  constructor(protected readonly service: S.RecurringPostingsService) {
+    super();
+  }
 
   @ApiOperation({ summary: 'Recurring postings due for confirmation' })
   @RequirePermission('financials.recurring_posting.view')
   @Get('due')
   due(@CurrentUser() user: AuthedUser, @Query('asOf') asOf?: string) {
-    return this.service.due(user.companyId as string, asOf ? new Date(asOf) : new Date());
+    return this.service.due(
+      user.companyId as string,
+      asOf ? new Date(asOf) : new Date(),
+    );
   }
 
   @ApiOperation({ summary: 'Skip the next instance without posting it' })
@@ -398,12 +454,17 @@ export class BudgetScenariosController extends TenantCrudController({
   createDto: Dto.CreateBudgetScenarioDto,
   updateDto: Dto.UpdateBudgetScenarioDto,
 }) {
-  constructor(protected readonly service: S.BudgetScenariosService) { super(); }
+  constructor(protected readonly service: S.BudgetScenariosService) {
+    super();
+  }
 
   @ApiOperation({ summary: 'Copy a scenario with ratio multiplier' })
   @RequirePermission('financials.budget.create')
   @Post('copy')
-  copy(@CurrentUser() user: AuthedUser, @Body() dto: Dto.CopyBudgetScenarioDto) {
+  copy(
+    @CurrentUser() user: AuthedUser,
+    @Body() dto: Dto.CopyBudgetScenarioDto,
+  ) {
     return this.service.copyScenario(user.companyId as string, dto);
   }
 }
@@ -417,7 +478,9 @@ export class BudgetDistributionMethodsController extends TenantCrudController({
   createDto: Dto.CreateBudgetDistributionMethodDto,
   updateDto: Dto.UpdateBudgetDistributionMethodDto,
 }) {
-  constructor(protected readonly service: S.BudgetDistributionMethodsService) { super(); }
+  constructor(protected readonly service: S.BudgetDistributionMethodsService) {
+    super();
+  }
 }
 
 @ApiTags('Financials — Budget')
@@ -429,26 +492,37 @@ export class BudgetLinesController extends TenantCrudController({
   createDto: Dto.CreateBudgetLineDto,
   updateDto: Dto.UpdateBudgetLineDto,
 }) {
-  constructor(protected readonly service: S.BudgetLinesService) { super(); }
+  constructor(protected readonly service: S.BudgetLinesService) {
+    super();
+  }
 
   @ApiOperation({ summary: 'Get all budget lines for a scenario' })
   @RequirePermission('financials.budget.view')
   @Get('by-scenario/:scenarioId')
-  byScenario(@CurrentUser() user: AuthedUser, @Param('scenarioId') scenarioId: string) {
+  byScenario(
+    @CurrentUser() user: AuthedUser,
+    @Param('scenarioId') scenarioId: string,
+  ) {
     return this.service.getForScenario(user.companyId as string, scenarioId);
   }
 
   @ApiOperation({ summary: 'Bulk save/update budget lines for a scenario' })
   @RequirePermission('financials.budget.create')
   @Post('bulk')
-  bulkSave(@CurrentUser() user: AuthedUser, @Body() dto: Dto.BulkBudgetLinesDto) {
+  bulkSave(
+    @CurrentUser() user: AuthedUser,
+    @Body() dto: Dto.BulkBudgetLinesDto,
+  ) {
     return this.service.bulkUpsert(user.companyId as string, dto);
   }
 
   @ApiOperation({ summary: 'Budget versus actual for a scenario' })
   @RequirePermission('financials.budget.view')
   @Get('versus-actual/:scenarioId')
-  versusActual(@CurrentUser() user: AuthedUser, @Param('scenarioId') scenarioId: string) {
+  versusActual(
+    @CurrentUser() user: AuthedUser,
+    @Param('scenarioId') scenarioId: string,
+  ) {
     return this.service.versusActual(user.companyId as string, scenarioId);
   }
 }
@@ -462,7 +536,9 @@ export class BudgetLinesController extends TenantCrudController({
 export class AccountDeterminationController {
   constructor(private readonly service: S.AccountDeterminationService) {}
 
-  @ApiOperation({ summary: 'Current G/L determinations, optionally for one area' })
+  @ApiOperation({
+    summary: 'Current G/L determinations, optionally for one area',
+  })
   @RequirePermission('financials.account_determination.view')
   @Get()
   list(@CurrentUser() user: AuthedUser, @Query('area') area?: string) {
@@ -472,7 +548,10 @@ export class AccountDeterminationController {
   @ApiOperation({ summary: 'Map a determination key to a G/L account' })
   @RequirePermission('financials.account_determination.update')
   @Post()
-  set(@CurrentUser() user: AuthedUser, @Body() dto: Dto.SetAccountDeterminationDto) {
+  set(
+    @CurrentUser() user: AuthedUser,
+    @Body() dto: Dto.SetAccountDeterminationDto,
+  ) {
     return this.service.set(user.companyId as string, dto as never);
   }
 

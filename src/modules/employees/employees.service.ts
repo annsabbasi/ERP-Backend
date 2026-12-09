@@ -52,7 +52,9 @@ export class EmployeesService {
       ...(opts.branchId ? { branchId: opts.branchId } : {}),
       ...(opts.departmentId ? { departmentId: opts.departmentId } : {}),
       ...(opts.managerId ? { managerId: opts.managerId } : {}),
-      ...(opts.employeeCategoryId ? { employeeCategoryId: opts.employeeCategoryId } : {}),
+      ...(opts.employeeCategoryId
+        ? { employeeCategoryId: opts.employeeCategoryId }
+        : {}),
       ...(opts.status ? { status: opts.status } : {}),
       ...(opts.q
         ? {
@@ -97,7 +99,11 @@ export class EmployeesService {
         positionRef: { select: { id: true, title: true } },
         manager: { select: { id: true, name: true } },
         reports: { select: { id: true, name: true, status: true } },
-        contracts: { where: { isActive: true }, orderBy: { startDate: 'desc' }, take: 1 },
+        contracts: {
+          where: { isActive: true },
+          orderBy: { startDate: 'desc' },
+          take: 1,
+        },
         employeeCategory: { select: { id: true, code: true, name: true } },
         grade: { select: { id: true, code: true, description: true } },
         currentShift: { select: { id: true, code: true, name: true } },
@@ -140,14 +146,21 @@ export class EmployeesService {
         salary: dto.salary as any,
         hireDate: dto.hireDate ? new Date(dto.hireDate) : undefined,
         status: dto.status ?? EmployeeStatus.ACTIVE,
-        customFields: dto.customFields === undefined ? undefined : (dto.customFields as Prisma.InputJsonValue),
+        customFields:
+          dto.customFields === undefined
+            ? undefined
+            : (dto.customFields as Prisma.InputJsonValue),
         fatherName: dto.fatherName,
         gender: dto.gender,
         dateOfBirth: dto.dateOfBirth ? new Date(dto.dateOfBirth) : undefined,
-        originalDateOfBirth: dto.originalDateOfBirth ? new Date(dto.originalDateOfBirth) : undefined,
+        originalDateOfBirth: dto.originalDateOfBirth
+          ? new Date(dto.originalDateOfBirth)
+          : undefined,
         nationality: dto.nationality,
         mobilePhone2: dto.mobilePhone2,
-        dateOfJoining: dto.dateOfJoining ? new Date(dto.dateOfJoining) : undefined,
+        dateOfJoining: dto.dateOfJoining
+          ? new Date(dto.dateOfJoining)
+          : undefined,
         expiryDate: dto.expiryDate ? new Date(dto.expiryDate) : undefined,
         insurancePolicyNo: dto.insurancePolicyNo,
         pfNo: dto.pfNo,
@@ -167,8 +180,12 @@ export class EmployeesService {
         currentShiftId: dto.currentShiftId ?? null,
       },
       include: {
-        department: true, positionRef: true, branch: true,
-        employeeCategory: true, grade: true, currentShift: true,
+        department: true,
+        positionRef: true,
+        branch: true,
+        employeeCategory: true,
+        grade: true,
+        currentShift: true,
       },
     });
 
@@ -191,10 +208,16 @@ export class EmployeesService {
     return employee;
   }
 
-  async update(companyId: string, id: string, dto: UpdateEmployeeDto, meta: AuditMeta) {
+  async update(
+    companyId: string,
+    id: string,
+    dto: UpdateEmployeeDto,
+    meta: AuditMeta,
+  ) {
     const before = await this.findOne(companyId, id);
     await this.validateFKs(companyId, dto);
-    if (dto.managerId === id) throw new BadRequestException('An employee cannot be their own manager');
+    if (dto.managerId === id)
+      throw new BadRequestException('An employee cannot be their own manager');
 
     const updated = await this.prisma.employee.update({
       where: { id },
@@ -203,7 +226,8 @@ export class EmployeesService {
         email: dto.email ?? undefined,
         phone: dto.phone ?? undefined,
         employeeNumber: dto.employeeNumber ?? undefined,
-        departmentId: dto.departmentId === undefined ? undefined : dto.departmentId,
+        departmentId:
+          dto.departmentId === undefined ? undefined : dto.departmentId,
         branchId: dto.branchId === undefined ? undefined : dto.branchId,
         positionId: dto.positionId === undefined ? undefined : dto.positionId,
         managerId: dto.managerId === undefined ? undefined : dto.managerId,
@@ -211,15 +235,26 @@ export class EmployeesService {
         salary: (dto.salary as any) ?? undefined,
         hireDate: dto.hireDate ? new Date(dto.hireDate) : undefined,
         status: dto.status ?? undefined,
-        customFields: dto.customFields === undefined ? undefined : (dto.customFields as Prisma.InputJsonValue),
+        customFields:
+          dto.customFields === undefined
+            ? undefined
+            : (dto.customFields as Prisma.InputJsonValue),
         fatherName: dto.fatherName ?? undefined,
         gender: dto.gender ?? undefined,
         dateOfBirth: dto.dateOfBirth ? new Date(dto.dateOfBirth) : undefined,
-        originalDateOfBirth: dto.originalDateOfBirth ? new Date(dto.originalDateOfBirth) : undefined,
+        originalDateOfBirth: dto.originalDateOfBirth
+          ? new Date(dto.originalDateOfBirth)
+          : undefined,
         nationality: dto.nationality ?? undefined,
         mobilePhone2: dto.mobilePhone2 ?? undefined,
-        dateOfJoining: dto.dateOfJoining ? new Date(dto.dateOfJoining) : undefined,
-        expiryDate: dto.expiryDate ? new Date(dto.expiryDate) : (dto.expiryDate === null ? null : undefined),
+        dateOfJoining: dto.dateOfJoining
+          ? new Date(dto.dateOfJoining)
+          : undefined,
+        expiryDate: dto.expiryDate
+          ? new Date(dto.expiryDate)
+          : dto.expiryDate === null
+            ? null
+            : undefined,
         insurancePolicyNo: dto.insurancePolicyNo ?? undefined,
         pfNo: dto.pfNo ?? undefined,
         esiNo: dto.esiNo ?? undefined,
@@ -233,13 +268,21 @@ export class EmployeesService {
         state: dto.state ?? undefined,
         sectionType: dto.sectionType ?? undefined,
         locationProjectSite: dto.locationProjectSite ?? undefined,
-        employeeCategoryId: dto.employeeCategoryId === undefined ? undefined : dto.employeeCategoryId,
+        employeeCategoryId:
+          dto.employeeCategoryId === undefined
+            ? undefined
+            : dto.employeeCategoryId,
         gradeId: dto.gradeId === undefined ? undefined : dto.gradeId,
-        currentShiftId: dto.currentShiftId === undefined ? undefined : dto.currentShiftId,
+        currentShiftId:
+          dto.currentShiftId === undefined ? undefined : dto.currentShiftId,
       },
       include: {
-        department: true, positionRef: true, branch: true,
-        employeeCategory: true, grade: true, currentShift: true,
+        department: true,
+        positionRef: true,
+        branch: true,
+        employeeCategory: true,
+        grade: true,
+        currentShift: true,
       },
     });
 
@@ -257,15 +300,26 @@ export class EmployeesService {
     return updated;
   }
 
-  async terminate(companyId: string, id: string, dto: TerminateEmployeeDto, meta: AuditMeta) {
+  async terminate(
+    companyId: string,
+    id: string,
+    dto: TerminateEmployeeDto,
+    meta: AuditMeta,
+  ) {
     const before = await this.findOne(companyId, id);
     if (before.status === EmployeeStatus.TERMINATED) return before;
 
-    const date = dto.terminationDate ? new Date(dto.terminationDate) : new Date();
+    const date = dto.terminationDate
+      ? new Date(dto.terminationDate)
+      : new Date();
     const updated = await this.prisma.$transaction(async (tx) => {
       const u = await tx.employee.update({
         where: { id },
-        data: { status: EmployeeStatus.TERMINATED, terminationDate: date, isActive: false },
+        data: {
+          status: EmployeeStatus.TERMINATED,
+          terminationDate: date,
+          isActive: false,
+        },
       });
       // Close any active contracts at the same date.
       await tx.employmentContract.updateMany({
@@ -281,8 +335,15 @@ export class EmployeesService {
       action: 'hr.employee.terminated',
       refType: 'employee',
       refId: id,
-      before: { status: before.status, terminationDate: before.terminationDate } as any,
-      after: { status: updated.status, terminationDate: updated.terminationDate, reason: dto.reason } as any,
+      before: {
+        status: before.status,
+        terminationDate: before.terminationDate,
+      } as any,
+      after: {
+        status: updated.status,
+        terminationDate: updated.terminationDate,
+        reason: dto.reason,
+      } as any,
       ip: meta.ip,
       module: 'hr',
     });
@@ -293,7 +354,11 @@ export class EmployeesService {
     const before = await this.findOne(companyId, id);
     const updated = await this.prisma.employee.update({
       where: { id },
-      data: { status: EmployeeStatus.ACTIVE, terminationDate: null, isActive: true },
+      data: {
+        status: EmployeeStatus.ACTIVE,
+        terminationDate: null,
+        isActive: true,
+      },
     });
     await this.audit.record({
       companyId,
@@ -314,7 +379,11 @@ export class EmployeesService {
     // Soft-delete to preserve historical data (contracts, attendance, audit).
     await this.prisma.employee.update({
       where: { id },
-      data: { deletedAt: new Date(), isActive: false, status: EmployeeStatus.TERMINATED },
+      data: {
+        deletedAt: new Date(),
+        isActive: false,
+        status: EmployeeStatus.TERMINATED,
+      },
     });
     await this.audit.record({
       companyId,
@@ -331,42 +400,78 @@ export class EmployeesService {
 
   // ── Internal ──────────────────────────────────────────────────────────────
 
-  private async validateFKs(companyId: string, dto: Partial<CreateEmployeeDto>) {
+  private async validateFKs(
+    companyId: string,
+    dto: Partial<CreateEmployeeDto>,
+  ) {
     if (dto.departmentId) {
-      const d = await this.prisma.department.findFirst({ where: { id: dto.departmentId, companyId } });
-      if (!d) throw new BadRequestException(`Department ${dto.departmentId} not found`);
+      const d = await this.prisma.department.findFirst({
+        where: { id: dto.departmentId, companyId },
+      });
+      if (!d)
+        throw new BadRequestException(
+          `Department ${dto.departmentId} not found`,
+        );
     }
     if (dto.branchId) {
-      const b = await this.prisma.branch.findFirst({ where: { id: dto.branchId, companyId } });
+      const b = await this.prisma.branch.findFirst({
+        where: { id: dto.branchId, companyId },
+      });
       if (!b) throw new BadRequestException(`Branch ${dto.branchId} not found`);
     }
     if (dto.positionId) {
-      const p = await this.prisma.position.findFirst({ where: { id: dto.positionId, companyId } });
-      if (!p) throw new BadRequestException(`Position ${dto.positionId} not found`);
+      const p = await this.prisma.position.findFirst({
+        where: { id: dto.positionId, companyId },
+      });
+      if (!p)
+        throw new BadRequestException(`Position ${dto.positionId} not found`);
     }
     if (dto.managerId) {
-      const m = await this.prisma.employee.findFirst({ where: { id: dto.managerId, companyId } });
-      if (!m) throw new BadRequestException(`Manager (employee) ${dto.managerId} not found`);
+      const m = await this.prisma.employee.findFirst({
+        where: { id: dto.managerId, companyId },
+      });
+      if (!m)
+        throw new BadRequestException(
+          `Manager (employee) ${dto.managerId} not found`,
+        );
     }
     if (dto.employeeCategoryId) {
-      const c = await this.prisma.employeeCategory.findFirst({ where: { id: dto.employeeCategoryId, companyId } });
-      if (!c) throw new BadRequestException(`Employee category ${dto.employeeCategoryId} not found`);
+      const c = await this.prisma.employeeCategory.findFirst({
+        where: { id: dto.employeeCategoryId, companyId },
+      });
+      if (!c)
+        throw new BadRequestException(
+          `Employee category ${dto.employeeCategoryId} not found`,
+        );
     }
     if (dto.gradeId) {
-      const g = await this.prisma.grade.findFirst({ where: { id: dto.gradeId, companyId } });
+      const g = await this.prisma.grade.findFirst({
+        where: { id: dto.gradeId, companyId },
+      });
       if (!g) throw new BadRequestException(`Grade ${dto.gradeId} not found`);
     }
     if (dto.currentShiftId) {
-      const s = await this.prisma.shift.findFirst({ where: { id: dto.currentShiftId, companyId } });
-      if (!s) throw new BadRequestException(`Shift ${dto.currentShiftId} not found`);
+      const s = await this.prisma.shift.findFirst({
+        where: { id: dto.currentShiftId, companyId },
+      });
+      if (!s)
+        throw new BadRequestException(`Shift ${dto.currentShiftId} not found`);
     }
   }
 
   private async assertUserUnique(companyId: string, userId: string) {
-    const user = await this.prisma.user.findFirst({ where: { id: userId, companyId } });
-    if (!user) throw new BadRequestException(`User ${userId} not in this company`);
-    const existing = await this.prisma.employee.findFirst({ where: { userId } });
-    if (existing) throw new BadRequestException(`User ${userId} already linked to employee ${existing.id}`);
+    const user = await this.prisma.user.findFirst({
+      where: { id: userId, companyId },
+    });
+    if (!user)
+      throw new BadRequestException(`User ${userId} not in this company`);
+    const existing = await this.prisma.employee.findFirst({
+      where: { userId },
+    });
+    if (existing)
+      throw new BadRequestException(
+        `User ${userId} already linked to employee ${existing.id}`,
+      );
   }
 }
 

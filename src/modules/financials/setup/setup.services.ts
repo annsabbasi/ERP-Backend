@@ -43,7 +43,9 @@ export class CurrenciesService extends TenantCrudService {
     filterableFields: ['isActive'],
     uniqueBy: ['code'],
   };
-  constructor(prisma: PrismaService) { super(prisma); }
+  constructor(prisma: PrismaService) {
+    super(prisma);
+  }
 
   /** The company's base currency (companies.currency) and whether it is in the master. */
   async base(companyId: string) {
@@ -127,7 +129,9 @@ export class PaymentTermsService extends TenantCrudService {
     filterableFields: ['isActive'],
     uniqueBy: ['code'],
   };
-  constructor(prisma: PrismaService) { super(prisma); }
+  constructor(prisma: PrismaService) {
+    super(prisma);
+  }
 }
 
 @Injectable()
@@ -140,7 +144,9 @@ export class FinanceProjectsService extends TenantCrudService {
     filterableFields: ['isActive'],
     uniqueBy: ['code'],
   };
-  constructor(prisma: PrismaService) { super(prisma); }
+  constructor(prisma: PrismaService) {
+    super(prisma);
+  }
 }
 
 @Injectable()
@@ -153,7 +159,9 @@ export class TransactionCodesService extends TenantCrudService {
     filterableFields: ['isActive'],
     uniqueBy: ['code'],
   };
-  constructor(prisma: PrismaService) { super(prisma); }
+  constructor(prisma: PrismaService) {
+    super(prisma);
+  }
 }
 
 @Injectable()
@@ -167,7 +175,9 @@ export class TaxCodesService extends TenantCrudService {
     uniqueBy: ['code'],
     include: { account: { select: { id: true, code: true, name: true } } },
   };
-  constructor(prisma: PrismaService) { super(prisma); }
+  constructor(prisma: PrismaService) {
+    super(prisma);
+  }
 }
 
 @Injectable()
@@ -180,7 +190,9 @@ export class CashFlowLineItemsService extends TenantCrudService {
     filterableFields: ['section', 'isActive', 'parentId'],
     uniqueBy: ['code'],
   };
-  constructor(prisma: PrismaService) { super(prisma); }
+  constructor(prisma: PrismaService) {
+    super(prisma);
+  }
 }
 
 /** A DTO field class-validator has already checked is a string. */
@@ -196,7 +208,9 @@ export class BanksService extends TenantCrudService {
     filterableFields: ['isActive'],
     uniqueBy: ['code'],
   };
-  constructor(prisma: PrismaService) { super(prisma); }
+  constructor(prisma: PrismaService) {
+    super(prisma);
+  }
 }
 
 @Injectable()
@@ -213,7 +227,9 @@ export class HouseBankAccountsService extends TenantCrudService {
       glAccount: { select: { id: true, code: true, name: true } },
     },
   };
-  constructor(prisma: PrismaService) { super(prisma); }
+  constructor(prisma: PrismaService) {
+    super(prisma);
+  }
 
   async create(
     companyId: string,
@@ -297,7 +313,9 @@ export class PaymentMethodsService extends TenantCrudService {
     uniqueBy: ['code'],
     include: { houseBankAccount: { select: { id: true, accountNo: true } } },
   };
-  constructor(prisma: PrismaService) { super(prisma); }
+  constructor(prisma: PrismaService) {
+    super(prisma);
+  }
 
   async create(
     companyId: string,
@@ -343,7 +361,9 @@ export class DunningTermsService extends TenantCrudService {
     filterableFields: ['isActive'],
     uniqueBy: ['code'],
   };
-  constructor(prisma: PrismaService) { super(prisma); }
+  constructor(prisma: PrismaService) {
+    super(prisma);
+  }
 }
 
 @Injectable()
@@ -356,7 +376,9 @@ export class DimensionsService extends TenantCrudService {
     filterableFields: ['isActive'],
     uniqueBy: ['dimensionNo'],
   };
-  constructor(prisma: PrismaService) { super(prisma); }
+  constructor(prisma: PrismaService) {
+    super(prisma);
+  }
 }
 
 @Injectable()
@@ -373,10 +395,15 @@ export class CostCentersService extends TenantCrudService {
       parent: { select: { id: true, code: true, name: true } },
     },
   };
-  constructor(prisma: PrismaService) { super(prisma); }
+  constructor(prisma: PrismaService) {
+    super(prisma);
+  }
 
   /** Cost Center Hierarchy window — the tree for one dimension. */
-  async hierarchy(companyId: string, dimensionId?: string): Promise<CostCenterNode[]> {
+  async hierarchy(
+    companyId: string,
+    dimensionId?: string,
+  ): Promise<CostCenterNode[]> {
     const cid = this.requireCompany(companyId);
     const rows = await this.prisma.costCenter.findMany({
       where: { companyId: cid, ...(dimensionId ? { dimensionId } : {}) },
@@ -384,7 +411,16 @@ export class CostCentersService extends TenantCrudService {
     });
 
     const byId = new Map<string, CostCenterNode>(
-      rows.map((r) => [r.id, { id: r.id, code: r.code, name: r.name, isActive: r.isActive, children: [] }]),
+      rows.map((r) => [
+        r.id,
+        {
+          id: r.id,
+          code: r.code,
+          name: r.name,
+          isActive: r.isActive,
+          children: [],
+        },
+      ]),
     );
     const roots: CostCenterNode[] = [];
     for (const r of rows) {
@@ -408,7 +444,9 @@ export class ExchangeRatesService extends TenantCrudService {
     filterableFields: ['baseCurrency', 'targetCurrency'],
     uniqueBy: ['baseCurrency', 'targetCurrency', 'date'],
   };
-  constructor(prisma: PrismaService) { super(prisma); }
+  constructor(prisma: PrismaService) {
+    super(prisma);
+  }
 
   protected beforeWrite(dto: Record<string, unknown>) {
     const out = super.beforeWrite(dto);
@@ -416,7 +454,9 @@ export class ExchangeRatesService extends TenantCrudService {
       // Stored as a DATE; normalising to UTC midnight keeps the unique
       // (base, target, date) key from splitting on the caller's timezone.
       const d = new Date(out.date as string);
-      out.date = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()));
+      out.date = new Date(
+        Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()),
+      );
     }
     return out;
   }
@@ -450,23 +490,38 @@ export class ExchangeRatesService extends TenantCrudService {
   /** Bulk upsert — the Exchange Rates grid saves a whole month at once. */
   async bulkUpsert(
     companyId: string,
-    rows: { baseCurrency?: string; targetCurrency: string; rate: number; date: string; source?: string }[],
+    rows: {
+      baseCurrency?: string;
+      targetCurrency: string;
+      rate: number;
+      date: string;
+      source?: string;
+    }[],
   ) {
     const cid = this.requireCompany(companyId);
     const results = await this.prisma.$transaction(
       rows.map((r) => {
         const d = new Date(r.date);
-        const date = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()));
+        const date = new Date(
+          Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()),
+        );
         const baseCurrency = r.baseCurrency ?? 'USD';
         return this.prisma.exchangeRate.upsert({
           where: {
             companyId_baseCurrency_targetCurrency_date: {
-              companyId: cid, baseCurrency, targetCurrency: r.targetCurrency, date,
+              companyId: cid,
+              baseCurrency,
+              targetCurrency: r.targetCurrency,
+              date,
             },
           },
           create: {
-            companyId: cid, baseCurrency, targetCurrency: r.targetCurrency,
-            date, rate: D(r.rate), source: r.source ?? 'manual',
+            companyId: cid,
+            baseCurrency,
+            targetCurrency: r.targetCurrency,
+            date,
+            rate: D(r.rate),
+            source: r.source ?? 'manual',
           },
           update: { rate: D(r.rate), source: r.source ?? 'manual' },
         });
@@ -483,10 +538,17 @@ export class ExchangeRatesService extends TenantCrudService {
    * and disappears as the operator pages between months, and there is nowhere
    * to type the first rate for a currency that has none yet.
    */
-  async monthGrid(companyId: string, year: number, month: number, baseCurrency = 'USD') {
+  async monthGrid(
+    companyId: string,
+    year: number,
+    month: number,
+    baseCurrency = 'USD',
+  ) {
     const cid = this.requireCompany(companyId);
     if (!Number.isInteger(month) || month < 1 || month > 12) {
-      throw new BadRequestException(`Month ${month} is out of range — expected 1-12.`);
+      throw new BadRequestException(
+        `Month ${month} is out of range — expected 1-12.`,
+      );
     }
     if (!Number.isInteger(year) || year < 1900 || year > 2999) {
       throw new BadRequestException(`Year ${year} is out of range.`);
@@ -504,11 +566,20 @@ export class ExchangeRatesService extends TenantCrudService {
       }),
       this.prisma.exchangeRate.findMany({
         where: { companyId: cid, baseCurrency, date: { gte: start, lte: end } },
-        select: { id: true, targetCurrency: true, date: true, rate: true, source: true },
+        select: {
+          id: true,
+          targetCurrency: true,
+          date: true,
+          rate: true,
+          source: true,
+        },
       }),
     ]);
 
-    const byDay = new Map<number, Map<string, { id: string; rate: string; source: string | null }>>();
+    const byDay = new Map<
+      number,
+      Map<string, { id: string; rate: string; source: string | null }>
+    >();
     for (const r of rows) {
       const day = r.date.getUTCDate();
       if (!byDay.has(day)) byDay.set(day, new Map());
@@ -522,11 +593,16 @@ export class ExchangeRatesService extends TenantCrudService {
     const days = Array.from({ length: daysInMonth }, (_, i) => {
       const day = i + 1;
       const found = byDay.get(day);
-      const cells: Record<string, { id: string; rate: string; source: string | null } | null> = {};
+      const cells: Record<
+        string,
+        { id: string; rate: string; source: string | null } | null
+      > = {};
       for (const c of currencies) cells[c.code] = found?.get(c.code) ?? null;
       return {
         day,
-        date: new Date(Date.UTC(year, month - 1, day)).toISOString().slice(0, 10),
+        date: new Date(Date.UTC(year, month - 1, day))
+          .toISOString()
+          .slice(0, 10),
         cells,
       };
     });
@@ -535,16 +611,28 @@ export class ExchangeRatesService extends TenantCrudService {
   }
 
   /** Clears one quote. A cleared cell is "no quote", which is not a rate of 0. */
-  async clearCell(companyId: string, targetCurrency: string, date: string, baseCurrency = 'USD') {
+  async clearCell(
+    companyId: string,
+    targetCurrency: string,
+    date: string,
+    baseCurrency = 'USD',
+  ) {
     const cid = this.requireCompany(companyId);
     const d = new Date(date);
-    if (Number.isNaN(d.getTime())) throw new BadRequestException(`"${date}" is not a valid date.`);
-    const day = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()));
+    if (Number.isNaN(d.getTime()))
+      throw new BadRequestException(`"${date}" is not a valid date.`);
+    const day = new Date(
+      Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()),
+    );
 
     const removed = await this.prisma.exchangeRate.deleteMany({
       where: { companyId: cid, baseCurrency, targetCurrency, date: day },
     });
-    return { removed: removed.count, targetCurrency, date: day.toISOString().slice(0, 10) };
+    return {
+      removed: removed.count,
+      targetCurrency,
+      date: day.toISOString().slice(0, 10),
+    };
   }
 }
 
@@ -556,17 +644,23 @@ export class AccountDeterminationService {
   async list(companyId: string, area?: string) {
     return this.prisma.accountDetermination.findMany({
       where: { companyId, ...(area ? { area: area as never } : {}) },
-      include: { account: { select: { id: true, code: true, name: true, type: true } } },
+      include: {
+        account: { select: { id: true, code: true, name: true, type: true } },
+      },
       orderBy: [{ area: 'asc' }, { key: 'asc' }],
     });
   }
 
-  async set(companyId: string, dto: { area: never; key: string; accountId: string }) {
+  async set(
+    companyId: string,
+    dto: { area: never; key: string; accountId: string },
+  ) {
     const account = await this.prisma.account.findFirst({
       where: { id: dto.accountId, companyId },
       select: { id: true, isTitle: true, code: true },
     });
-    if (!account) throw new BadRequestException('Account not found in this company');
+    if (!account)
+      throw new BadRequestException('Account not found in this company');
     if (account.isTitle) {
       throw new BadRequestException(
         `Account ${account.code} is a Title account and cannot be a determination target.`,
@@ -574,8 +668,15 @@ export class AccountDeterminationService {
     }
 
     return this.prisma.accountDetermination.upsert({
-      where: { companyId_area_key: { companyId, area: dto.area, key: dto.key } },
-      create: { companyId, area: dto.area, key: dto.key, accountId: dto.accountId },
+      where: {
+        companyId_area_key: { companyId, area: dto.area, key: dto.key },
+      },
+      create: {
+        companyId,
+        area: dto.area,
+        key: dto.key,
+        accountId: dto.accountId,
+      },
       update: { accountId: dto.accountId },
       include: { account: { select: { id: true, code: true, name: true } } },
     });
@@ -596,7 +697,9 @@ export class AccountDeterminationService {
   }
 
   async remove(companyId: string, id: string) {
-    const row = await this.prisma.accountDetermination.findFirst({ where: { id, companyId } });
+    const row = await this.prisma.accountDetermination.findFirst({
+      where: { id, companyId },
+    });
     if (!row) throw new NotFoundException('Determination not found');
     await this.prisma.accountDetermination.delete({ where: { id } });
     return { id, message: 'Determination cleared' };
@@ -1260,14 +1363,23 @@ export class DistributionRulesService extends TenantCrudService {
     uniqueBy: ['dimensionId', 'code'],
     include: {
       dimension: { select: { id: true, dimensionNo: true, name: true } },
-      lines: { include: { costCenter: { select: { id: true, code: true, name: true } } } },
+      lines: {
+        include: {
+          costCenter: { select: { id: true, code: true, name: true } },
+        },
+      },
     },
   };
-  constructor(prisma: PrismaService) { super(prisma); }
+  constructor(prisma: PrismaService) {
+    super(prisma);
+  }
 
   async create(companyId: string, dto: Record<string, unknown>) {
     const cid = this.requireCompany(companyId);
-    const lines = (dto.lines ?? []) as { costCenterId: string; ratio: number }[];
+    const lines = (dto.lines ?? []) as {
+      costCenterId: string;
+      ratio: number;
+    }[];
     const totalRatio = this.totalRatio(lines);
 
     return this.prisma.distributionRule.create({
@@ -1277,10 +1389,19 @@ export class DistributionRulesService extends TenantCrudService {
         code: dto.code as string,
         name: dto.name as string,
         totalRatio,
-        effectiveFrom: dto.effectiveFrom ? new Date(dto.effectiveFrom as string) : null,
-        effectiveTo: dto.effectiveTo ? new Date(dto.effectiveTo as string) : null,
+        effectiveFrom: dto.effectiveFrom
+          ? new Date(dto.effectiveFrom as string)
+          : null,
+        effectiveTo: dto.effectiveTo
+          ? new Date(dto.effectiveTo as string)
+          : null,
         isActive: (dto.isActive as boolean) ?? true,
-        lines: { create: lines.map((l) => ({ costCenterId: l.costCenterId, ratio: D(l.ratio) })) },
+        lines: {
+          create: lines.map((l) => ({
+            costCenterId: l.costCenterId,
+            ratio: D(l.ratio),
+          })),
+        },
       },
       ...this.readArgs(),
     });
@@ -1289,20 +1410,30 @@ export class DistributionRulesService extends TenantCrudService {
   async update(companyId: string, id: string, dto: Record<string, unknown>) {
     const cid = this.requireCompany(companyId);
     await this.findOne(cid, id);
-    const lines = dto.lines as { costCenterId: string; ratio: number }[] | undefined;
+    const lines = dto.lines as
+      | { costCenterId: string; ratio: number }[]
+      | undefined;
 
     return this.prisma.$transaction(async (tx) => {
-      if (lines) await tx.distributionRuleLine.deleteMany({ where: { ruleId: id } });
+      if (lines)
+        await tx.distributionRuleLine.deleteMany({ where: { ruleId: id } });
       return tx.distributionRule.update({
         where: { id },
         data: {
           ...(dto.code !== undefined ? { code: dto.code as string } : {}),
           ...(dto.name !== undefined ? { name: dto.name as string } : {}),
-          ...(dto.isActive !== undefined ? { isActive: dto.isActive as boolean } : {}),
+          ...(dto.isActive !== undefined
+            ? { isActive: dto.isActive as boolean }
+            : {}),
           ...(lines
             ? {
                 totalRatio: this.totalRatio(lines),
-                lines: { create: lines.map((l) => ({ costCenterId: l.costCenterId, ratio: D(l.ratio) })) },
+                lines: {
+                  create: lines.map((l) => ({
+                    costCenterId: l.costCenterId,
+                    ratio: D(l.ratio),
+                  })),
+                },
               }
             : {}),
         },
@@ -1322,9 +1453,12 @@ export class DistributionRulesService extends TenantCrudService {
       include: { lines: true },
     });
     if (!rule) throw new NotFoundException('Distribution rule not found');
-    if (!rule.lines.length) throw new BadRequestException('Distribution rule has no lines');
+    if (!rule.lines.length)
+      throw new BadRequestException('Distribution rule has no lines');
     if (rule.totalRatio.isZero()) {
-      throw new BadRequestException(`Distribution rule ${rule.code} has a total ratio of zero.`);
+      throw new BadRequestException(
+        `Distribution rule ${rule.code} has a total ratio of zero.`,
+      );
     }
 
     const out: { costCenterId: string; amount: Prisma.Decimal }[] = [];
@@ -1343,7 +1477,10 @@ export class DistributionRulesService extends TenantCrudService {
   }
 
   private totalRatio(lines: { ratio: number }[]): Prisma.Decimal {
-    const total = lines.reduce((s, l) => s.plus(D(l.ratio)), new Prisma.Decimal(0));
+    const total = lines.reduce(
+      (s, l) => s.plus(D(l.ratio)),
+      new Prisma.Decimal(0),
+    );
     if (total.isZero()) {
       throw new BadRequestException('Distribution ratios cannot all be zero.');
     }
@@ -1363,11 +1500,14 @@ export class BudgetScenariosService extends TenantCrudService {
     uniqueBy: ['code'],
     include: { basedOn: { select: { id: true, code: true, name: true } } },
   };
-  constructor(prisma: PrismaService) { super(prisma); }
+  constructor(prisma: PrismaService) {
+    super(prisma);
+  }
 
   async findAll(companyId: string, query?: Record<string, unknown>) {
     const res = await super.findAll(companyId, query);
-    const rows = (res as { data?: unknown[] }).data ?? (Array.isArray(res) ? res : []);
+    const rows =
+      (res as { data?: unknown[] }).data ?? (Array.isArray(res) ? res : []);
     if (rows.length === 0) {
       const currentYear = new Date().getFullYear();
       await this.prisma.budgetScenario.create({
@@ -1385,12 +1525,22 @@ export class BudgetScenariosService extends TenantCrudService {
     return res;
   }
 
-  async copyScenario(companyId: string, dto: { sourceScenarioId: string; code: string; name: string; fiscalYear: number; initialRatio?: number }) {
+  async copyScenario(
+    companyId: string,
+    dto: {
+      sourceScenarioId: string;
+      code: string;
+      name: string;
+      fiscalYear: number;
+      initialRatio?: number;
+    },
+  ) {
     const source = await this.prisma.budgetScenario.findFirst({
       where: { id: dto.sourceScenarioId, companyId },
       include: { lines: true },
     });
-    if (!source) throw new NotFoundException('Source budget scenario not found');
+    if (!source)
+      throw new NotFoundException('Source budget scenario not found');
 
     const ratio = dto.initialRatio ?? 100;
     const ratioMultiplier = new Prisma.Decimal(ratio).dividedBy(100);
@@ -1436,18 +1586,24 @@ export class BudgetDistributionMethodsService extends TenantCrudService {
     filterableFields: ['isActive'],
     uniqueBy: ['code'],
   };
-  constructor(prisma: PrismaService) { super(prisma); }
+  constructor(prisma: PrismaService) {
+    super(prisma);
+  }
 
   async findAll(companyId: string, query?: Record<string, unknown>) {
     const res = await super.findAll(companyId, query);
-    const rows = (res as { data?: unknown[] }).data ?? (Array.isArray(res) ? res : []);
+    const rows =
+      (res as { data?: unknown[] }).data ?? (Array.isArray(res) ? res : []);
     if (rows.length === 0) {
       await this.prisma.budgetDistributionMethod.create({
         data: {
           companyId,
           code: 'EQUAL',
           name: 'Equal Distribution',
-          monthlyRatios: [8.33, 8.33, 8.34, 8.33, 8.33, 8.34, 8.33, 8.33, 8.34, 8.33, 8.33, 8.34],
+          monthlyRatios: [
+            8.33, 8.33, 8.34, 8.33, 8.33, 8.34, 8.33, 8.33, 8.34, 8.33, 8.33,
+            8.34,
+          ],
           isActive: true,
         },
       });
@@ -1461,7 +1617,9 @@ export class BudgetDistributionMethodsService extends TenantCrudService {
     if (Array.isArray(out.monthlyRatios)) {
       const ratios = out.monthlyRatios as number[];
       if (ratios.length !== 12) {
-        throw new BadRequestException('monthlyRatios must contain exactly 12 values.');
+        throw new BadRequestException(
+          'monthlyRatios must contain exactly 12 values.',
+        );
       }
       const total = ratios.reduce((s, r) => s + Number(r), 0);
       if (Math.abs(total - 100) > 0.05) {
@@ -1484,11 +1642,17 @@ export class BudgetLinesService extends TenantCrudService {
     include: {
       account: { select: { id: true, code: true, name: true, type: true } },
       costCenter: { select: { id: true, code: true, name: true } },
-      scenario: { select: { id: true, code: true, name: true, fiscalYear: true } },
-      distributionMethod: { select: { id: true, code: true, name: true, monthlyRatios: true } },
+      scenario: {
+        select: { id: true, code: true, name: true, fiscalYear: true },
+      },
+      distributionMethod: {
+        select: { id: true, code: true, name: true, monthlyRatios: true },
+      },
     },
   };
-  constructor(prisma: PrismaService) { super(prisma); }
+  constructor(prisma: PrismaService) {
+    super(prisma);
+  }
 
   /** Spreads the annual figures over 12 periods using the chosen method. */
   protected beforeWrite(dto: Record<string, unknown>) {
@@ -1518,7 +1682,19 @@ export class BudgetLinesService extends TenantCrudService {
     });
   }
 
-  async bulkUpsert(companyId: string, dto: { scenarioId: string; lines: Array<{ accountId: string; annualDebit?: number; annualCredit?: number; distributionMethodId?: string; costCenterId?: string }> }) {
+  async bulkUpsert(
+    companyId: string,
+    dto: {
+      scenarioId: string;
+      lines: Array<{
+        accountId: string;
+        annualDebit?: number;
+        annualCredit?: number;
+        distributionMethodId?: string;
+        costCenterId?: string;
+      }>;
+    },
+  ) {
     const scenario = await this.prisma.budgetScenario.findFirst({
       where: { id: dto.scenarioId, companyId },
     });
@@ -1596,7 +1772,12 @@ export class BudgetLinesService extends TenantCrudService {
         : credit.times(r).dividedBy(100).toDecimalPlaces(2);
       allocDebit = allocDebit.plus(d);
       allocCredit = allocCredit.plus(c);
-      return { month: i + 1, ratio: r, debit: d.toFixed(2), credit: c.toFixed(2) };
+      return {
+        month: i + 1,
+        ratio: r,
+        debit: d.toFixed(2),
+        credit: c.toFixed(2),
+      };
     });
 
     await this.prisma.budgetLine.update({
@@ -1614,7 +1795,9 @@ export class BudgetLinesService extends TenantCrudService {
 
     const lines = await this.prisma.budgetLine.findMany({
       where: { companyId, scenarioId },
-      include: { account: { select: { id: true, code: true, name: true, type: true } } },
+      include: {
+        account: { select: { id: true, code: true, name: true, type: true } },
+      },
     });
 
     const yearStart = new Date(Date.UTC(scenario.fiscalYear, 0, 1));
@@ -1624,19 +1807,30 @@ export class BudgetLinesService extends TenantCrudService {
       by: ['accountId'],
       where: {
         accountId: { in: lines.map((l) => l.accountId) },
-        entry: { companyId, ...ledgerStatusWhere(), date: { gte: yearStart, lte: yearEnd } },
+        entry: {
+          companyId,
+          ...ledgerStatusWhere(),
+          date: { gte: yearStart, lte: yearEnd },
+        },
       },
       _sum: { debit: true, credit: true },
     });
     const actualBy = new Map(
       actuals.map((a) => [
         a.accountId,
-        (a._sum.debit ?? new Prisma.Decimal(0)).minus(a._sum.credit ?? new Prisma.Decimal(0)),
+        (a._sum.debit ?? new Prisma.Decimal(0)).minus(
+          a._sum.credit ?? new Prisma.Decimal(0),
+        ),
       ]),
     );
 
     return {
-      scenario: { id: scenario.id, code: scenario.code, name: scenario.name, fiscalYear: scenario.fiscalYear },
+      scenario: {
+        id: scenario.id,
+        code: scenario.code,
+        name: scenario.name,
+        fiscalYear: scenario.fiscalYear,
+      },
       rows: lines.map((l) => {
         const budget = l.annualDebit.minus(l.annualCredit);
         const actual = actualBy.get(l.accountId) ?? new Prisma.Decimal(0);
@@ -1646,7 +1840,9 @@ export class BudgetLinesService extends TenantCrudService {
           budget: budget.toFixed(2),
           actual: actual.toFixed(2),
           variance: variance.toFixed(2),
-          variancePercent: budget.isZero() ? null : variance.dividedBy(budget).times(100).toFixed(2),
+          variancePercent: budget.isZero()
+            ? null
+            : variance.dividedBy(budget).times(100).toFixed(2),
         };
       }),
     };

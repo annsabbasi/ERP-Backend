@@ -1,4 +1,8 @@
-import { BadRequestException, ConflictException, Injectable } from '@nestjs/common';
+import {
+  BadRequestException,
+  ConflictException,
+  Injectable,
+} from '@nestjs/common';
 import { AccountType, Prisma } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 import { ledgerStatusWhere } from '../ledger-status';
@@ -43,7 +47,14 @@ export class AccountsService extends TenantCrudService {
     entityName: 'Account',
     orderBy: { code: 'asc' },
     searchFields: ['code', 'name'],
-    filterableFields: ['type', 'subtype', 'isActive', 'isTitle', 'isControl', 'parentId'],
+    filterableFields: [
+      'type',
+      'subtype',
+      'isActive',
+      'isTitle',
+      'isControl',
+      'parentId',
+    ],
     uniqueBy: ['code'],
     include: {
       parent: { select: { id: true, code: true, name: true } },
@@ -60,7 +71,10 @@ export class AccountsService extends TenantCrudService {
    * Returns the CoA as a forest, one root per AccountType when no parent is set.
    * The window renders drawers per type, so results are grouped that way.
    */
-  async tree(companyId: string, query: { type?: AccountType; includeInactive?: boolean } = {}) {
+  async tree(
+    companyId: string,
+    query: { type?: AccountType; includeInactive?: boolean } = {},
+  ) {
     const cid = this.requireCompany(companyId);
     const rows = await this.prisma.account.findMany({
       where: {
@@ -114,7 +128,12 @@ export class AccountsService extends TenantCrudService {
           companyId: cid,
           ...ledgerStatusWhere(opts.includeUnposted),
           ...(opts.from || opts.to
-            ? { date: { ...(opts.from ? { gte: opts.from } : {}), ...(opts.to ? { lte: opts.to } : {}) } }
+            ? {
+                date: {
+                  ...(opts.from ? { gte: opts.from } : {}),
+                  ...(opts.to ? { lte: opts.to } : {}),
+                },
+              }
             : {}),
         },
       },
@@ -151,7 +170,9 @@ export class AccountsService extends TenantCrudService {
         select: { id: true, code: true, level: true },
       });
       if (!parent) {
-        throw new BadRequestException('Parent account not found in this company');
+        throw new BadRequestException(
+          'Parent account not found in this company',
+        );
       }
       if (parent.level >= COA_CODE_MAX_LEVEL) {
         throw new BadRequestException(
@@ -177,7 +198,9 @@ export class AccountsService extends TenantCrudService {
       select: { id: true },
     });
     if (existingCode) {
-      throw new ConflictException(`Code "${finalCode}" already exists in this company. Please choose another code.`);
+      throw new ConflictException(
+        `Code "${finalCode}" already exists in this company. Please choose another code.`,
+      );
     }
 
     return super.create(cid, {
@@ -230,7 +253,11 @@ export class AccountsService extends TenantCrudService {
   /**
    * Preview next available hierarchical code for UI auto-suggestion.
    */
-  async getNextChildCode(companyId: string, parentId?: string, type?: AccountType) {
+  async getNextChildCode(
+    companyId: string,
+    parentId?: string,
+    type?: AccountType,
+  ) {
     const cid = this.requireCompany(companyId);
     if (parentId) {
       const parent = await this.prisma.account.findFirst({
@@ -238,7 +265,9 @@ export class AccountsService extends TenantCrudService {
         select: { id: true, code: true, level: true, name: true },
       });
       if (!parent) {
-        throw new BadRequestException('Parent account not found in this company');
+        throw new BadRequestException(
+          'Parent account not found in this company',
+        );
       }
       if (parent.level >= COA_CODE_MAX_LEVEL) {
         throw new BadRequestException(
@@ -249,7 +278,10 @@ export class AccountsService extends TenantCrudService {
         where: { companyId: cid, parentId: parent.id },
         select: { code: true },
       });
-      const nextCode = computeNextChildCode(parent.code, siblings.map((s) => s.code));
+      const nextCode = computeNextChildCode(
+        parent.code,
+        siblings.map((s) => s.code),
+      );
       return {
         code: nextCode,
         level: parent.level + 1,
@@ -261,7 +293,10 @@ export class AccountsService extends TenantCrudService {
         where: { companyId: cid, parentId: null },
         select: { code: true },
       });
-      const nextCode = computeNextChildCode(null, roots.map((r) => r.code));
+      const nextCode = computeNextChildCode(
+        null,
+        roots.map((r) => r.code),
+      );
       return {
         code: nextCode,
         level: 1,
@@ -297,10 +332,19 @@ export class AccountsService extends TenantCrudService {
   async assertPostable(companyId: string, accountId: string) {
     const acc = await this.prisma.account.findFirst({
       where: { id: accountId, companyId },
-      select: { id: true, code: true, name: true, isTitle: true, isActive: true, isControl: true },
+      select: {
+        id: true,
+        code: true,
+        name: true,
+        isTitle: true,
+        isActive: true,
+        isControl: true,
+      },
     });
     if (!acc) {
-      throw new BadRequestException(`Account ${accountId} does not exist in this company`);
+      throw new BadRequestException(
+        `Account ${accountId} does not exist in this company`,
+      );
     }
     if (acc.isTitle) {
       throw new BadRequestException(
@@ -308,7 +352,9 @@ export class AccountsService extends TenantCrudService {
       );
     }
     if (!acc.isActive) {
-      throw new BadRequestException(`Account ${acc.code} (${acc.name}) is inactive.`);
+      throw new BadRequestException(
+        `Account ${acc.code} (${acc.name}) is inactive.`,
+      );
     }
     return acc;
   }
@@ -322,22 +368,40 @@ export class AccountsService extends TenantCrudService {
   async assertPostableMany(companyId: string, accountIds: string[]) {
     const rows = await this.prisma.account.findMany({
       where: { id: { in: [...new Set(accountIds)] }, companyId },
-      select: { id: true, code: true, name: true, isTitle: true, isActive: true, isControl: true },
+      select: {
+        id: true,
+        code: true,
+        name: true,
+        isTitle: true,
+        isActive: true,
+        isControl: true,
+      },
     });
     const byId = new Map(rows.map((a) => [a.id, a]));
     for (const id of accountIds) {
       const acc = byId.get(id);
-      if (!acc) throw new BadRequestException(`Account ${id} does not exist in this company`);
+      if (!acc)
+        throw new BadRequestException(
+          `Account ${id} does not exist in this company`,
+        );
       if (acc.isTitle) {
-        throw new BadRequestException(`Account ${acc.code} (${acc.name}) is a Title account and cannot be posted to directly.`);
+        throw new BadRequestException(
+          `Account ${acc.code} (${acc.name}) is a Title account and cannot be posted to directly.`,
+        );
       }
-      if (!acc.isActive) throw new BadRequestException(`Account ${acc.code} (${acc.name}) is inactive.`);
+      if (!acc.isActive)
+        throw new BadRequestException(
+          `Account ${acc.code} (${acc.name}) is inactive.`,
+        );
     }
     return byId;
   }
 
   // ── helpers ────────────────────────────────────────────────────────────────
-  private async resolveLevel(companyId: string, parentId?: string | null): Promise<number> {
+  private async resolveLevel(
+    companyId: string,
+    parentId?: string | null,
+  ): Promise<number> {
     if (!parentId) return 1;
     const parent = await this.prisma.account.findFirst({
       where: { id: parentId, companyId },
@@ -388,7 +452,11 @@ export class AccountsService extends TenantCrudService {
     }
   }
 
-  private async recomputeSubtreeLevels(companyId: string, rootId: string, rootLevel: number) {
+  private async recomputeSubtreeLevels(
+    companyId: string,
+    rootId: string,
+    rootLevel: number,
+  ) {
     let frontier = [{ id: rootId, level: rootLevel }];
     while (frontier.length) {
       const children = await this.prisma.account.findMany({
@@ -400,7 +468,10 @@ export class AccountsService extends TenantCrudService {
       const next: { id: string; level: number }[] = [];
       for (const c of children) {
         const level = (levelByParent.get(c.parentId!) ?? 1) + 1;
-        await this.prisma.account.update({ where: { id: c.id }, data: { level } });
+        await this.prisma.account.update({
+          where: { id: c.id },
+          data: { level },
+        });
         next.push({ id: c.id, level });
       }
       frontier = next;

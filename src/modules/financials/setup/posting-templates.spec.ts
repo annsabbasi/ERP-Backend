@@ -125,6 +125,12 @@ function makeService(
       delete: jest.fn().mockResolvedValue({}),
     },
     journalEntry: { count: jest.fn().mockResolvedValue(opts.usedBy ?? 0) },
+    auditEvent: {
+      findFirst: jest.fn().mockResolvedValue(null),
+      create: jest.fn().mockResolvedValue({ id: 'audit-1' }),
+    },
+    $executeRaw: jest.fn().mockResolvedValue(0),
+    $transaction: jest.fn((cb: (tx: unknown) => unknown) => cb(prisma)),
   };
   const accounts = {
     assertPostableMany: jest.fn().mockResolvedValue(new Map()),

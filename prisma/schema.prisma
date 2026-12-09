@@ -184,6 +184,14 @@ model Company {
   depreciationAreas            DepreciationArea[]
   assetCapitalizations         AssetCapitalization[]
   documentOutputStatuses       DocumentOutputStatus[]
+  authorizationOverrides       AuthorizationOverride[]
+  customAuthorizations         CustomAuthorization[]
+  userPreferences              UserPreference[]
+  freightCharges               FreightCharge[]
+  referenceFieldLinks          ReferenceFieldLink[]
+  printLayouts                 PrintLayout[]
+  uiConfigurationTemplates     UiConfigurationTemplate[]
+  exportFormats                ExportFormat[]
 
   @@map("companies")
 }
@@ -271,6 +279,11 @@ model User {
   lockedUntil         DateTime? // set after repeated failed logins
   failedLoginAttempts Int       @default(0)
   passwordChangedAt   DateTime?
+  // Carried in the access token; a token with an older value is refused, so
+  // permission changes and ended sessions apply on the next request.
+  authzVersion        Int       @default(0)
+
+  uiConfigurationTemplateId String?
 
   createdAt DateTime  @default(now())
   updatedAt DateTime  @updatedAt
@@ -312,6 +325,9 @@ model User {
   addOnIdentifiers             AddOnIdentifier[]            @relation("AddOnGeneratedBy")
   supportUserLogs              SupportUserLogEntry[]
   periodEndClosingRuns         PeriodEndClosingRun[]        @relation("PeriodEndExecutedBy")
+  passwordHistory              PasswordHistory[]
+  preferences                  UserPreference[]
+  uiConfigurationTemplate      UiConfigurationTemplate?     @relation(fields: [uiConfigurationTemplateId], references: [id], onDelete: SetNull)
 
   @@unique([email, companyId])
   @@index([companyId])
@@ -1474,6 +1490,7 @@ model OnboardingTemplate {
   description String?
   // Optional auto-apply: when an employee with this position is created.
   positionId  String?
+  scope       ChecklistScope @default(ONBOARDING)
   isActive    Boolean  @default(true)
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
@@ -2360,6 +2377,8 @@ model Account {
   coDefaultTaxRec          Company[]                @relation("CoDefaultTaxRec")
   coDefaultRevenue         Company[]                @relation("CoDefaultRevenue")
   coDefaultExpense         Company[]                @relation("CoDefaultExpense")
+  freightRevenue           FreightCharge[]          @relation("FreightRevenueAccount")
+  freightExpense           FreightCharge[]          @relation("FreightExpenseAccount")
   bpControlAccounts        BusinessPartner[]        @relation("BpControlAccount")
   bpDownPaymentAccounts    BusinessPartner[]        @relation("BpDownPaymentAccount")
   internalReconciliations  InternalReconciliation[]
@@ -3027,8 +3046,11 @@ model UserGroup {
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
 
-  company Company           @relation(fields: [companyId], references: [id], onDelete: Cascade)
-  members UserGroupMember[]
+  uiConfigurationTemplateId String?
+
+  company                 Company                  @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  members                 UserGroupMember[]
+  uiConfigurationTemplate UiConfigurationTemplate? @relation(fields: [uiConfigurationTemplateId], references: [id], onDelete: SetNull)
 
   @@unique([companyId, code])
   @@index([companyId])
@@ -4128,9 +4150,10 @@ model TaxCode {
   validTo   DateTime?
   isActive  Boolean     @default(true)
 
-  company Company       @relation(fields: [companyId], references: [id], onDelete: Cascade)
-  account Account?      @relation(fields: [accountId], references: [id])
-  lines   JournalLine[]
+  company        Company         @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  account        Account?        @relation(fields: [accountId], references: [id])
+  lines          JournalLine[]
+  freightCharges FreightCharge[]
 
   @@unique([companyId, code])
   @@unique([companyId, id])
@@ -5100,4 +5123,210 @@ model PeriodEndClosingRun {
 
   @@index([companyId, createdAt])
   @@map("period_end_closing_runs")
+}
+
+// ─── ADMINISTRATION: SECURITY AND AUTHORIZATIONS ─────────────────────────────
+
+// Hashes only, newest first; compared against when a password is set.
+model PasswordHistory {
+  id           String   @id @default(uuid())
+  userId       String
+  passwordHash String
+  createdAt    DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt])
+  @@map("password_history")
+}
+
+enum AuthorizationSubjectType {
+  USER
+  USER_GROUP
+}
+
+enum AuthorizationLevel {
+  FULL
+  READ_ONLY
+  NONE
+}
+
+// General Authorizations. resourceKey is either "module:<slug>" or a catalog
+// resource such as "financials.journal"; the most specific row wins, a user's
+// own row beats any group's.
+model AuthorizationOverride {
+  id          String                   @id @default(uuid())
+  companyId   String
+  subjectType AuthorizationSubjectType
+  subjectId   String
+  resourceKey String
+  level       AuthorizationLevel
+  scope       PermissionScope          @default(ALL)
+  grantedById String?
+  createdAt   DateTime                 @default(now())
+  updatedAt   DateTime                 @updatedAt
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  @@unique([companyId, subjectType, subjectId, resourceKey])
+  @@index([companyId, subjectType, subjectId])
+  @@map("authorization_overrides")
+}
+
+// Additional Authorization Creator. Each row becomes the resource
+// "custom.<code>" in the General Authorizations tree.
+model CustomAuthorization {
+  id          String   @id @default(uuid())
+  companyId   String
+  code        String
+  name        String
+  parentKey   String?
+  description String?
+  isActive    Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  @@unique([companyId, code])
+  @@map("custom_authorizations")
+}
+
+// Per-user settings such as Menu Structure and My Cockpit. companyId is null
+// for a platform user outside any company. Unique on
+// (userId, COALESCE(companyId, ''), key) by an index in the migration.
+model UserPreference {
+  id        String   @id @default(uuid())
+  userId    String
+  companyId String?
+  key       String
+  value     Json
+  updatedAt DateTime @updatedAt
+
+  user    User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  company Company? @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("user_preferences")
+}
+
+// ─── ADMINISTRATION: SETUP ───────────────────────────────────────────────────
+
+enum FreightDistributionMethod {
+  NONE
+  EQUALLY
+  QUANTITY
+  VOLUME
+  WEIGHT
+  ROW_TOTAL
+}
+
+model FreightCharge {
+  id                 String                    @id @default(uuid())
+  companyId          String
+  code               String
+  name               String
+  revenueAccountId   String?
+  expenseAccountId   String?
+  taxCodeId          String?
+  distributionMethod FreightDistributionMethod @default(NONE)
+  defaultAmount      Decimal                   @default(0) @db.Decimal(19, 4)
+  isActive           Boolean                   @default(true)
+  createdAt          DateTime                  @default(now())
+  updatedAt          DateTime                  @updatedAt
+
+  company        Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  revenueAccount Account? @relation("FreightRevenueAccount", fields: [companyId, revenueAccountId], references: [companyId, id], onDelete: Restrict)
+  expenseAccount Account? @relation("FreightExpenseAccount", fields: [companyId, expenseAccountId], references: [companyId, id], onDelete: Restrict)
+  taxCode        TaxCode? @relation(fields: [companyId, taxCodeId], references: [companyId, id], onDelete: Restrict)
+
+  @@unique([companyId, code])
+  @@map("freight_charges")
+}
+
+// Which document a journal entry's Ref. 1/2/3 points at, so the JE window can
+// open it.
+model ReferenceFieldLink {
+  id                 String   @id @default(uuid())
+  companyId          String
+  documentType       String
+  referenceField     String
+  targetDocumentType String
+  description        String?
+  isActive           Boolean  @default(true)
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  @@unique([companyId, documentType, referenceField])
+  @@map("reference_field_links")
+}
+
+// Report and Layout Manager. `definition` is the layout format described in
+// print-layout.format.ts; it is data, never markup.
+model PrintLayout {
+  id                    String   @id @default(uuid())
+  companyId             String
+  documentType          String
+  name                  String
+  isDefault             Boolean  @default(false)
+  definition            Json
+  requiredAuthorization String?
+  createdById           String?
+  createdAt             DateTime @default(now())
+  updatedAt             DateTime @updatedAt
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  @@unique([companyId, documentType, name])
+  @@index([companyId, documentType])
+  @@map("print_layouts")
+}
+
+model UiConfigurationTemplate {
+  id          String   @id @default(uuid())
+  companyId   String
+  name        String
+  description String?
+  config      Json     @default("{}")
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  company    Company     @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  users      User[]
+  userGroups UserGroup[]
+
+  @@unique([companyId, name])
+  @@map("ui_configuration_templates")
+}
+
+enum ExportFileType {
+  CSV
+  XML
+  JSON
+}
+
+// Electronic File Manager: an export format for one document type.
+model ExportFormat {
+  id           String         @id @default(uuid())
+  companyId    String
+  code         String
+  name         String
+  documentType String
+  fileType     ExportFileType @default(CSV)
+  definition   Json           @default("{}")
+  isActive     Boolean        @default(true)
+  createdAt    DateTime       @default(now())
+  updatedAt    DateTime       @updatedAt
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  @@unique([companyId, code])
+  @@map("export_formats")
+}
+
+enum ChecklistScope {
+  ONBOARDING
+  GENERAL
 }

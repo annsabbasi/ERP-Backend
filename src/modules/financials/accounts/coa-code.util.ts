@@ -9,7 +9,10 @@ export const COA_CODE_FULL_REGEX = /^(\d{2}){1,7}$/;
  * Validates whether a hierarchical code conforms to the 2-digit per level pure numeric standard
  * and does not exceed maximum level depth of 7 (14 digits max).
  */
-export function validateHierarchicalCode(code: string, expectedLevel?: number): void {
+export function validateHierarchicalCode(
+  code: string,
+  expectedLevel?: number,
+): void {
   if (!code || typeof code !== 'string') {
     throw new BadRequestException('Account code must be a non-empty string');
   }
@@ -40,7 +43,10 @@ export function validateHierarchicalCode(code: string, expectedLevel?: number): 
  * Validates that a child code strictly extends the parent code prefix with exactly 2 digits.
  * E.g., parent "3010" -> child "301001" or "301002".
  */
-export function validateChildCodePrefix(childCode: string, parentCode: string): void {
+export function validateChildCodePrefix(
+  childCode: string,
+  parentCode: string,
+): void {
   if (!childCode.startsWith(parentCode)) {
     throw new BadRequestException(
       `Child account code "${childCode}" must strictly begin with parent code prefix "${parentCode}".`,
@@ -113,7 +119,9 @@ export function computeNextChildCode(
     }
 
     if (next > 99) {
-      throw new BadRequestException('Maximum root-level accounts (99) reached for this company.');
+      throw new BadRequestException(
+        'Maximum root-level accounts (99) reached for this company.',
+      );
     }
 
     return next.toString().padStart(2, '0');

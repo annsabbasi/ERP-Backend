@@ -131,12 +131,15 @@ export class MarkDocumentOutputDto extends DocumentPrintingSelectionDto {
 export class EmailDocumentItemDto {
   @ApiProperty() @IsUUID() id!: string;
 
-  @ApiProperty({
-    description: 'The rendered document, as the window printed it',
+  @ApiPropertyOptional({
+    deprecated: true,
+    description:
+      'Ignored. The server renders each document with the chosen layout; accepted so older clients keep working.',
   })
+  @IsOptional()
   @IsString()
   @MaxLength(2_000_000)
-  html!: string;
+  html?: string;
 }
 
 export class EmailDocumentsDto {
@@ -151,4 +154,46 @@ export class EmailDocumentsDto {
   @ValidateNested({ each: true })
   @Type(() => EmailDocumentItemDto)
   documents!: EmailDocumentItemDto[];
+
+  @ApiPropertyOptional({
+    description:
+      "Print layout; omitted means the user's default, then the company's",
+  })
+  @IsOptional()
+  @IsUUID()
+  layoutId?: string;
+}
+
+export class OutputOptionsQueryDto {
+  @ApiProperty({ enum: PRINTABLE_DOCUMENT_TYPES })
+  @IsIn(PRINTABLE_DOCUMENT_TYPES)
+  documentType!: PrintableDocumentType;
+}
+
+export class RenderDocumentsDto extends DocumentPrintingSelectionDto {
+  @ApiPropertyOptional({
+    description:
+      "Print layout; omitted means the user's default, then the company's",
+  })
+  @IsOptional()
+  @IsUUID()
+  layoutId?: string;
+
+  @ApiPropertyOptional({
+    minimum: 1,
+    maximum: 10,
+    description: 'Copies of each document in the combined print job',
+  })
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  @Max(10)
+  copies?: number;
+}
+
+export class ExportDocumentsDto extends DocumentPrintingSelectionDto {
+  @ApiProperty({ description: 'Export format (Electronic File Manager)' })
+  @IsUUID()
+  formatId!: string;
 }

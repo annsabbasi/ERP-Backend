@@ -32,7 +32,11 @@ export class AccountsController extends TenantCrudController({
     @Query('parentId') parentId?: string,
     @Query('type') type?: AccountType,
   ) {
-    return this.service.getNextChildCode(user.companyId as string, parentId, type);
+    return this.service.getNextChildCode(
+      user.companyId as string,
+      parentId,
+      type,
+    );
   }
 
   @ApiOperation({ summary: 'Chart of accounts as a nested tree' })

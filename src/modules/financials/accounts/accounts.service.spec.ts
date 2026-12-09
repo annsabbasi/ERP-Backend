@@ -13,6 +13,9 @@ describe('AccountsService — Hierarchical Coding & Immutability', () => {
       create: jest.Mock;
       update: jest.Mock;
     };
+    auditEvent: { findFirst: jest.Mock; create: jest.Mock };
+    $executeRaw: jest.Mock;
+    $transaction: jest.Mock;
   };
 
   beforeEach(async () => {
@@ -23,6 +26,12 @@ describe('AccountsService — Hierarchical Coding & Immutability', () => {
         create: jest.fn(),
         update: jest.fn(),
       },
+      auditEvent: {
+        findFirst: jest.fn().mockResolvedValue(null),
+        create: jest.fn().mockResolvedValue({ id: 'audit-1' }),
+      },
+      $executeRaw: jest.fn().mockResolvedValue(0),
+      $transaction: jest.fn((cb: (tx: unknown) => unknown) => cb(prisma)),
     };
 
     const module: TestingModule = await Test.createTestingModule({
@@ -95,7 +104,9 @@ describe('AccountsService — Hierarchical Coding & Immutability', () => {
         return Promise.resolve(null);
       });
 
-      prisma.account.create.mockImplementation(({ data }) => Promise.resolve({ id: 'acc-new', ...data }));
+      prisma.account.create.mockImplementation(({ data }) =>
+        Promise.resolve({ id: 'acc-new', ...data }),
+      );
 
       // User explicitly chooses 3010 (Bank under 30 Equity)
       const result = await service.create('comp-1', {
@@ -135,7 +146,9 @@ describe('AccountsService — Hierarchical Coding & Immutability', () => {
 
     it('allows Company A and Company B to independently use the exact same code with different semantics', async () => {
       prisma.account.findFirst.mockResolvedValue(null);
-      prisma.account.create.mockImplementation(({ data }) => Promise.resolve({ id: 'acc-a1', ...data }));
+      prisma.account.create.mockImplementation(({ data }) =>
+        Promise.resolve({ id: 'acc-a1', ...data }),
+      );
 
       const resA = await service.create('comp-A', {
         code: '10',
@@ -150,7 +163,9 @@ describe('AccountsService — Hierarchical Coding & Immutability', () => {
       });
 
       prisma.account.findFirst.mockResolvedValue(null);
-      prisma.account.create.mockImplementation(({ data }) => Promise.resolve({ id: 'acc-b1', ...data }));
+      prisma.account.create.mockImplementation(({ data }) =>
+        Promise.resolve({ id: 'acc-b1', ...data }),
+      );
 
       const resB = await service.create('comp-B', {
         code: '10',

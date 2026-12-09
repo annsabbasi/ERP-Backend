@@ -64,6 +64,11 @@ export async function applyApprovedRequest(
     data: [{ userId: snapshot.userId, moduleId: snapshot.moduleId }],
     skipDuplicates: true,
   });
+  // Open sessions pick the module up on their next request.
+  await tx.user.update({
+    where: { id: snapshot.userId },
+    data: { authzVersion: { increment: 1 } },
+  });
 }
 
 /**

@@ -12,6 +12,7 @@ import {
   IsString,
   Min,
   ValidateNested,
+  MaxLength,
 } from 'class-validator';
 
 export class JournalLineDto {
@@ -121,6 +122,7 @@ export class CreateJournalEntryDto {
   @ApiPropertyOptional({ description: 'Free-text external reference' })
   @IsOptional()
   @IsString()
+  @MaxLength(100)
   reference?: string;
 
   @ApiPropertyOptional({ default: 'USD' })
@@ -151,16 +153,19 @@ export class CreateJournalEntryDto {
   @ApiPropertyOptional()
   @IsOptional()
   @IsString()
+  @MaxLength(100)
   ref1?: string;
 
   @ApiPropertyOptional()
   @IsOptional()
   @IsString()
+  @MaxLength(100)
   ref2?: string;
 
   @ApiPropertyOptional()
   @IsOptional()
   @IsString()
+  @MaxLength(100)
   ref3?: string;
 
   @ApiPropertyOptional({ default: false, description: 'Adjustment transaction (period 13)' })

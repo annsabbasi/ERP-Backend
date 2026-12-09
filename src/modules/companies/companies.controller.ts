@@ -3,12 +3,14 @@ import {
   Controller,
   Delete,
   Get,
+  NotFoundException,
   Param,
   Patch,
   Post,
   Req,
 } from '@nestjs/common';
 import type { Request } from 'express';
+import { TenantContextService } from '../../common/context/tenant-context.service';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import {
   RequirePermission,
@@ -25,7 +27,10 @@ import {
 
 @Controller('companies')
 export class CompaniesController {
-  constructor(private readonly companies: CompaniesService) {}
+  constructor(
+    private readonly companies: CompaniesService,
+    private readonly tenant: TenantContextService,
+  ) {}
 
   @SuperAdminOnly()
   @Get()
@@ -54,7 +59,7 @@ export class CompaniesController {
   @RequirePermission('administration.view')
   @Get(':id')
   findOne(@Param('id') id: string) {
-    return this.companies.findOne(id);
+    return this.companies.findOne(this.scope(id));
   }
 
   @SuperAdminOnly()
@@ -70,7 +75,10 @@ export class CompaniesController {
     @CurrentUser() user: any,
     @Req() req: Request,
   ) {
-    return this.companies.onboard(dto, { actorId: user?.sub ?? null, ip: req.ip });
+    return this.companies.onboard(dto, {
+      actorId: user?.sub ?? null,
+      ip: req.ip,
+    });
   }
 
   @SuperAdminOnly()
@@ -87,7 +95,10 @@ export class CompaniesController {
     @CurrentUser() user: any,
     @Req() req: Request,
   ) {
-    return this.companies.updateBranding(id, dto, { actorId: user?.sub ?? null, ip: req.ip });
+    return this.companies.updateBranding(this.scope(id), dto, {
+      actorId: user?.sub ?? null,
+      ip: req.ip,
+    });
   }
 
   @SuperAdminOnly()
@@ -104,10 +115,14 @@ export class CompaniesController {
     @CurrentUser() user: any,
     @Req() req: Request,
   ) {
-    return this.companies.assignModules(id, dto, { actorId: user?.sub ?? null, ip: req.ip });
+    return this.companies.assignModules(id, dto, {
+      actorId: user?.sub ?? null,
+      ip: req.ip,
+    });
   }
 
-  @RequirePermission('tenancy.module.activate')
+  /** A licensing action: what a company pays for is not its own to switch. */
+  @SuperAdminOnly()
   @Patch(':id/modules/:moduleId/toggle')
   toggleModule(
     @Param('id') companyId: string,
@@ -120,5 +135,12 @@ export class CompaniesController {
       actorId: user?.sub ?? null,
       ip: req.ip,
     });
+  }
+
+  private scope(companyId: string): string {
+    if (this.tenant.isSuperAdmin) return companyId;
+    const own = this.tenant.requireCompanyId();
+    if (own !== companyId) throw new NotFoundException('Company not found');
+    return own;
   }
 }

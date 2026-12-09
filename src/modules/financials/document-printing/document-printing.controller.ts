@@ -4,6 +4,7 @@ import {
   Get,
   HttpCode,
   Post,
+  Query,
   UseGuards,
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
@@ -18,7 +19,10 @@ import {
   DocumentPrintingSearchDto,
   DocumentPrintingSelectionDto,
   EmailDocumentsDto,
+  ExportDocumentsDto,
   MarkDocumentOutputDto,
+  OutputOptionsQueryDto,
+  RenderDocumentsDto,
 } from './document-printing.dto';
 
 // No route-level permission: printing a document needs the right to view that
@@ -80,5 +84,45 @@ export class DocumentPrintingController {
   @Post('email')
   email(@CurrentUser() user: AuthedUser, @Body() dto: EmailDocumentsDto) {
     return this.service.email(user, dto);
+  }
+
+  @ApiOperation({
+    summary:
+      'Print layouts this user may use for a type, and its export formats',
+  })
+  @Get('output-options')
+  outputOptions(
+    @CurrentUser() user: AuthedUser,
+    @Query() query: OutputOptionsQueryDto,
+  ) {
+    return this.service.outputOptions(user, query.documentType);
+  }
+
+  @ApiOperation({
+    summary:
+      'The selected documents laid out with a print layout, as HTML pages',
+  })
+  @HttpCode(200)
+  @Post('render')
+  render(@CurrentUser() user: AuthedUser, @Body() dto: RenderDocumentsDto) {
+    return this.service.render(
+      user,
+      dto.documentType,
+      dto.ids,
+      dto.layoutId,
+      dto.copies,
+    );
+  }
+
+  @ApiOperation({
+    summary: 'The selected documents written out with an export format',
+  })
+  @HttpCode(200)
+  @Post('export')
+  exportDocuments(
+    @CurrentUser() user: AuthedUser,
+    @Body() dto: ExportDocumentsDto,
+  ) {
+    return this.service.exportDocuments(user, dto);
   }
 }

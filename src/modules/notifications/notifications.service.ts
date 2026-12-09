@@ -5,6 +5,7 @@ import {
   NotificationDigest,
   NotificationStatus,
   Prisma,
+  User,
 } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { ChannelRegistry } from './channels/channel.registry';
@@ -55,7 +56,6 @@ export class NotificationsService {
     for (const recipient of recipients) {
       const channels = await this.resolveChannelsForUser(recipient.id, input.category, input.forceChannels);
       for (const channel of channels) {
-        const adapter = this.channels.get(channel.channel);
         const digestImmediate = channel.digest === NotificationDigest.IMMEDIATE;
 
         const row = await this.prisma.notification.create({
@@ -86,23 +86,7 @@ export class NotificationsService {
           continue;
         }
 
-        if (!adapter.isConfigured()) {
-          await this.prisma.notification.update({
-            where: { id: row.id },
-            data: { status: NotificationStatus.FAILED, failureReason: 'adapter_not_configured' },
-          });
-          continue;
-        }
-
-        const result = await adapter.deliver(row, recipient);
-        await this.prisma.notification.update({
-          where: { id: row.id },
-          data: {
-            status: result.ok ? NotificationStatus.SENT : NotificationStatus.FAILED,
-            sentAt: result.sentAt ?? null,
-            failureReason: result.failureReason ?? null,
-          },
-        });
+        await this.deliver(row, recipient);
       }
     }
 
@@ -127,6 +111,56 @@ export class NotificationsService {
     }
 
     return created;
+  }
+
+  /**
+   * Sends notifications queued inside another transaction, such as the e-mail
+   * for an alert raised while locking a user out, once that transaction has
+   * committed. Runs in the background so a slow mail server never holds up the
+   * request; rows whose transaction rolled back are simply not found.
+   */
+  deliverAfterCommit(ids: string[]): void {
+    if (!ids.length) return;
+    void this.deliverQueued(ids).catch((e: Error) =>
+      this.logger.warn(`queued notifications not delivered: ${e.message}`),
+    );
+  }
+
+  async deliverQueued(ids: string[]): Promise<void> {
+    const rows = await this.prisma.notification.findMany({
+      where: { id: { in: ids }, status: NotificationStatus.PENDING },
+      include: { user: true },
+    });
+    for (const { user, ...row } of rows) {
+      if (!user.isActive || user.deletedAt) {
+        await this.prisma.notification.update({
+          where: { id: row.id },
+          data: { status: NotificationStatus.FAILED, failureReason: 'recipient_inactive' },
+        });
+        continue;
+      }
+      await this.deliver(row, user);
+    }
+  }
+
+  private async deliver(row: Notification, recipient: User): Promise<void> {
+    const adapter = this.channels.get(row.channel);
+    if (!adapter.isConfigured()) {
+      await this.prisma.notification.update({
+        where: { id: row.id },
+        data: { status: NotificationStatus.FAILED, failureReason: 'adapter_not_configured' },
+      });
+      return;
+    }
+    const result = await adapter.deliver(row, recipient);
+    await this.prisma.notification.update({
+      where: { id: row.id },
+      data: {
+        status: result.ok ? NotificationStatus.SENT : NotificationStatus.FAILED,
+        sentAt: result.sentAt ?? null,
+        failureReason: result.failureReason ?? null,
+      },
+    });
   }
 
   // ── User inbox ────────────────────────────────────────────────────────────

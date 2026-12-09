@@ -194,6 +194,10 @@ export class CompaniesService {
         where: { companyId: id, moduleId: { in: moduleIds }, isEnabled: false },
         data: { isEnabled: true },
       }),
+      this.prisma.user.updateMany({
+        where: { companyId: id },
+        data: { authzVersion: { increment: 1 } },
+      }),
     ]);
     await this.recordActivity(id, audit, 'tenancy.modules.assigned', { moduleIds: dto.moduleIds });
     return this.findOne(id);
@@ -219,11 +223,17 @@ export class CompaniesService {
       await this.subscriptions.assertModuleOnPlan(companyId, mod.slug);
     }
 
-    const result = await this.prisma.companyModule.upsert({
-      where: { companyId_moduleId: { companyId, moduleId } },
-      create: { companyId, moduleId, isEnabled },
-      update: { isEnabled },
-    });
+    const [result] = await this.prisma.$transaction([
+      this.prisma.companyModule.upsert({
+        where: { companyId_moduleId: { companyId, moduleId } },
+        create: { companyId, moduleId, isEnabled },
+        update: { isEnabled },
+      }),
+      this.prisma.user.updateMany({
+        where: { companyId },
+        data: { authzVersion: { increment: 1 } },
+      }),
+    ]);
     await this.recordActivity(companyId, audit, isEnabled ? 'tenancy.module.activated' : 'tenancy.module.deactivated', {
       moduleSlug: mod.slug,
     });

@@ -8,7 +8,7 @@ export class CreateHrUserDto {
   email: string;
 
   @IsString()
-  @MinLength(6)
+  @MinLength(8)
   password: string;
 
   @IsString()
@@ -32,6 +32,7 @@ export class UpdateHrUserDto {
   email?: string;
 
   @IsString()
+  @MinLength(8)
   @IsOptional()
   password?: string;
 

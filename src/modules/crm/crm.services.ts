@@ -115,6 +115,12 @@ export class SalesEmployeesService extends TenantCrudService {
     searchFields: ['code', 'name', 'email', 'jobTitle'],
     filterableFields: ['isActive', 'territoryId', 'commissionGroupId'],
     uniqueBy: ['code'],
+    ownedReferences: {
+      commissionGroupId: 'commissionGroup',
+      territoryId: 'territory',
+      userId: 'user',
+      employeeId: 'employee',
+    },
     include: {
       commissionGroup: { select: { id: true, code: true, name: true, commissionPercent: true } },
       territory: { select: { id: true, name: true } },

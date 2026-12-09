@@ -1,4 +1,9 @@
-import { Injectable, Logger, OnModuleInit, OnModuleDestroy } from '@nestjs/common';
+import {
+  Injectable,
+  Logger,
+  OnModuleInit,
+  OnModuleDestroy,
+} from '@nestjs/common';
 import { PrismaClient } from '@prisma/client';
 
 // Supabase's pooler can be slow to answer a first connection (a paused project
@@ -9,7 +14,10 @@ const CONNECT_ATTEMPTS = 5;
 const RETRY_BASE_MS = 1_000;
 
 @Injectable()
-export class PrismaService extends PrismaClient implements OnModuleInit, OnModuleDestroy {
+export class PrismaService
+  extends PrismaClient
+  implements OnModuleInit, OnModuleDestroy
+{
   private readonly logger = new Logger(PrismaService.name);
 
   async onModuleInit() {
@@ -21,7 +29,8 @@ export class PrismaService extends PrismaClient implements OnModuleInit, OnModul
         }
         return;
       } catch (error) {
-        const reachability = (error as { errorCode?: string })?.errorCode === 'P1001';
+        const reachability =
+          (error as { errorCode?: string })?.errorCode === 'P1001';
         if (!reachability || attempt === CONNECT_ATTEMPTS) {
           if (reachability) {
             this.logger.error(

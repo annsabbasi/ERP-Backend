@@ -1,6 +1,14 @@
 import {
-  Controller, Get, Post, Patch, Delete,
-  Body, Param, Query, BadRequestException, UseGuards,
+  Controller,
+  Get,
+  Post,
+  Patch,
+  Delete,
+  Body,
+  Param,
+  Query,
+  BadRequestException,
+  UseGuards,
 } from '@nestjs/common';
 import { HrService } from './hr.service';
 import { CreateHrRoleDto } from './dto/create-hr-role.dto';
@@ -31,20 +39,33 @@ export class HrController {
 
   @RequirePermission('hr.view')
   @Get('roles/permissions/available')
-  getHrAvailablePermissions(@CurrentUser() user: any, @Query('companyId') cid?: string) {
-    return this.hrService.getHrAvailablePermissions(resolveCompanyId(user, cid));
+  getHrAvailablePermissions(
+    @CurrentUser() user: any,
+    @Query('companyId') cid?: string,
+  ) {
+    return this.hrService.getHrAvailablePermissions(
+      resolveCompanyId(user, cid),
+    );
   }
 
   @RequirePermission('hr.view')
   @Get('roles/:id')
-  findOneHrRole(@Param('id') id: string, @CurrentUser() user: any, @Query('companyId') cid?: string) {
+  findOneHrRole(
+    @Param('id') id: string,
+    @CurrentUser() user: any,
+    @Query('companyId') cid?: string,
+  ) {
     return this.hrService.findOneHrRole(id, resolveCompanyId(user, cid));
   }
 
   @RequirePermission('hr.manage')
   @Post('roles')
-  createHrRole(@Body() dto: CreateHrRoleDto, @CurrentUser() user: any, @Query('companyId') cid?: string) {
-    return this.hrService.createHrRole(dto, resolveCompanyId(user, cid));
+  createHrRole(
+    @Body() dto: CreateHrRoleDto,
+    @CurrentUser() user: any,
+    @Query('companyId') cid?: string,
+  ) {
+    return this.hrService.createHrRole(dto, resolveCompanyId(user, cid), user);
   }
 
   @RequirePermission('hr.manage')
@@ -55,13 +76,22 @@ export class HrController {
     @CurrentUser() user: any,
     @Query('companyId') cid?: string,
   ) {
-    return this.hrService.updateHrRole(id, dto, resolveCompanyId(user, cid));
+    return this.hrService.updateHrRole(
+      id,
+      dto,
+      resolveCompanyId(user, cid),
+      user,
+    );
   }
 
   @RequirePermission('hr.manage')
   @Delete('roles/:id')
-  removeHrRole(@Param('id') id: string, @CurrentUser() user: any, @Query('companyId') cid?: string) {
-    return this.hrService.removeHrRole(id, resolveCompanyId(user, cid));
+  removeHrRole(
+    @Param('id') id: string,
+    @CurrentUser() user: any,
+    @Query('companyId') cid?: string,
+  ) {
+    return this.hrService.removeHrRole(id, resolveCompanyId(user, cid), user);
   }
 
   // ── HR User Management ─────────────────────────────────────────────────────
@@ -79,14 +109,22 @@ export class HrController {
 
   @RequirePermission('hr.view')
   @Get('users/:id')
-  findOneHrUser(@Param('id') id: string, @CurrentUser() user: any, @Query('companyId') cid?: string) {
+  findOneHrUser(
+    @Param('id') id: string,
+    @CurrentUser() user: any,
+    @Query('companyId') cid?: string,
+  ) {
     return this.hrService.findOneHrUser(id, resolveCompanyId(user, cid));
   }
 
   @RequirePermission('hr.create')
   @Post('users')
-  createHrUser(@Body() dto: CreateHrUserDto, @CurrentUser() user: any, @Query('companyId') cid?: string) {
-    return this.hrService.createHrUser(dto, resolveCompanyId(user, cid));
+  createHrUser(
+    @Body() dto: CreateHrUserDto,
+    @CurrentUser() user: any,
+    @Query('companyId') cid?: string,
+  ) {
+    return this.hrService.createHrUser(dto, resolveCompanyId(user, cid), user);
   }
 
   @RequirePermission('hr.update')
@@ -97,13 +135,22 @@ export class HrController {
     @CurrentUser() user: any,
     @Query('companyId') cid?: string,
   ) {
-    return this.hrService.updateHrUser(id, dto, resolveCompanyId(user, cid));
+    return this.hrService.updateHrUser(
+      id,
+      dto,
+      resolveCompanyId(user, cid),
+      user,
+    );
   }
 
   @RequirePermission('hr.delete')
   @Delete('users/:id')
-  removeHrUser(@Param('id') id: string, @CurrentUser() user: any, @Query('companyId') cid?: string) {
-    return this.hrService.removeHrUser(id, resolveCompanyId(user, cid));
+  removeHrUser(
+    @Param('id') id: string,
+    @CurrentUser() user: any,
+    @Query('companyId') cid?: string,
+  ) {
+    return this.hrService.removeHrUser(id, resolveCompanyId(user, cid), user);
   }
 
   // ── Seed Default Roles ─────────────────────────────────────────────────────
@@ -111,7 +158,10 @@ export class HrController {
 
   @RequirePermission('hr.manage')
   @Post('seed-defaults')
-  seedDefaultHrRoles(@CurrentUser() user: any, @Query('companyId') cid?: string) {
+  seedDefaultHrRoles(
+    @CurrentUser() user: any,
+    @Query('companyId') cid?: string,
+  ) {
     return this.hrService.seedDefaultHrRoles(resolveCompanyId(user, cid));
   }
 }

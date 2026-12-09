@@ -1,7 +1,16 @@
 import { Body, Controller, Get, Put, UseGuards } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { AccountType } from '@prisma/client';
-import { IsArray, IsBoolean, IsEnum, IsInt, IsString, Length, Min, ValidateNested } from 'class-validator';
+import {
+  IsArray,
+  IsBoolean,
+  IsEnum,
+  IsInt,
+  IsString,
+  Length,
+  Min,
+  ValidateNested,
+} from 'class-validator';
 import { Type } from 'class-transformer';
 import { JwtAuthGuard } from '../../../common/guards/jwt-auth.guard';
 import { PermissionsGuard } from '../../../common/guards/permissions.guard';
@@ -48,7 +57,8 @@ export class CoaDrawersController {
   constructor(private readonly service: CoaDrawersService) {}
 
   @ApiOperation({
-    summary: 'Get the Chart of Accounts drawer (tab) configuration for the active company',
+    summary:
+      'Get the Chart of Accounts drawer (tab) configuration for the active company',
   })
   @RequirePermission('financials.account.view')
   @Get()
@@ -57,7 +67,8 @@ export class CoaDrawersController {
   }
 
   @ApiOperation({
-    summary: 'Save the Chart of Accounts drawer (tab) configuration for the active company',
+    summary:
+      'Save the Chart of Accounts drawer (tab) configuration for the active company',
   })
   @RequirePermission('financials.account.update')
   @Put()

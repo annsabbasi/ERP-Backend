@@ -1,4 +1,16 @@
-import { Controller, Get, Post, Patch, Delete, Body, Param, Query, BadRequestException, ForbiddenException, UseGuards } from '@nestjs/common';
+import {
+  Controller,
+  Get,
+  Post,
+  Patch,
+  Delete,
+  Body,
+  Param,
+  Query,
+  BadRequestException,
+  ForbiddenException,
+  UseGuards,
+} from '@nestjs/common';
 import { UsersService } from './users.service';
 import { CreateUserDto } from './dto/create-user.dto';
 import { UpdateUserDto } from './dto/update-user.dto';
@@ -35,34 +47,66 @@ export class UsersController {
         : this.usersService.findAllAcrossCompanies(search);
     }
     if (scope) {
-      throw new BadRequestException(`Unknown scope "${scope}". Use "platform" or "all".`);
+      throw new BadRequestException(
+        `Unknown scope "${scope}". Use "platform" or "all".`,
+      );
     }
     return this.usersService.findAll(resolveCompanyId(user, qCompanyId));
   }
 
   @RequirePermission('administration.view')
   @Get(':id')
-  findOne(@Param('id') id: string, @CurrentUser() user: any, @Query('companyId') qCompanyId?: string) {
+  findOne(
+    @Param('id') id: string,
+    @CurrentUser() user: any,
+    @Query('companyId') qCompanyId?: string,
+  ) {
     return this.usersService.findOne(id, resolveCompanyId(user, qCompanyId));
   }
 
   @RequirePermission('administration.create')
   @Post()
-  create(@Body() dto: CreateUserDto, @CurrentUser() user: any, @Query('companyId') qCompanyId?: string) {
-    return this.usersService.create(dto, resolveCompanyId(user, qCompanyId), user);
+  create(
+    @Body() dto: CreateUserDto,
+    @CurrentUser() user: any,
+    @Query('companyId') qCompanyId?: string,
+  ) {
+    return this.usersService.create(
+      dto,
+      resolveCompanyId(user, qCompanyId),
+      user,
+    );
   }
 
   @RequirePermission('administration.update')
   @Patch(':id')
-  update(@Param('id') id: string, @Body() dto: UpdateUserDto, @CurrentUser() user: any, @Query('companyId') qCompanyId?: string) {
+  update(
+    @Param('id') id: string,
+    @Body() dto: UpdateUserDto,
+    @CurrentUser() user: any,
+    @Query('companyId') qCompanyId?: string,
+  ) {
     // The actor is passed through because a module grant on this payload is
     // routed for approval, and the approval record has to name who asked.
-    return this.usersService.update(id, dto, resolveCompanyId(user, qCompanyId), user);
+    return this.usersService.update(
+      id,
+      dto,
+      resolveCompanyId(user, qCompanyId),
+      user,
+    );
   }
 
   @RequirePermission('administration.delete')
   @Delete(':id')
-  remove(@Param('id') id: string, @CurrentUser() user: any, @Query('companyId') qCompanyId?: string) {
-    return this.usersService.remove(id, resolveCompanyId(user, qCompanyId));
+  remove(
+    @Param('id') id: string,
+    @CurrentUser() user: any,
+    @Query('companyId') qCompanyId?: string,
+  ) {
+    return this.usersService.remove(
+      id,
+      resolveCompanyId(user, qCompanyId),
+      user,
+    );
   }
 }

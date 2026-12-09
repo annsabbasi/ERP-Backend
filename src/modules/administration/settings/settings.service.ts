@@ -1,8 +1,16 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import {
+  ForbiddenException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { randomUUID } from 'crypto';
 import { PrismaService } from '../../prisma/prisma.service';
-import { UpdateCompanyDetailsDto, UpsertSettingsDto } from '../administration.dto';
+import {
+  UpdateCompanyDetailsDto,
+  UpsertSettingsDto,
+} from '../administration.dto';
+import { writeAuditEvent } from '../../audit/audit-writer';
 
 /**
  * Defaults for the General Settings window.
@@ -43,6 +51,7 @@ export const SETTINGS_DEFAULTS: Record<string, Record<string, unknown>> = {
     decimalsUnits: 3,
     showDiscountColumn: true,
     hidePriceZero: false,
+    showTooltips: true,
   },
   bp: {
     defaultCustomerGroup: null,
@@ -105,6 +114,7 @@ export const SETTINGS_DEFAULTS: Record<string, Record<string, unknown>> = {
   cockpit: {
     cockpitStyle: 'fiori',
     kpiRefreshSeconds: 300,
+    dashboardPeriod: 'month',
   },
   cost_accounting: {
     useMultidimensions: false,
@@ -162,13 +172,25 @@ export const SETTINGS_DEFAULTS: Record<string, Record<string, unknown>> = {
  */
 export const COMPANY_DETAILS_GROUP = 'company_details';
 
+export const SERVER_PRINT_GROUP = 'server_print';
+
+/**
+ * Groups with their own window, permission and validation. The generic
+ * settings endpoints read `security` but never write it, and never touch
+ * `server_print`, which holds the encrypted SMTP password.
+ */
+const OWN_WINDOW_GROUPS = new Set(['security', SERVER_PRINT_GROUP]);
+const HIDDEN_GROUPS = new Set([SERVER_PRINT_GROUP]);
+
 @Injectable()
 export class SettingsService {
   constructor(private readonly prisma: PrismaService) {}
 
   /** All groups, defaults merged with whatever the company has overridden. */
   async getAll(companyId: string) {
-    const rows = await this.prisma.companySetting.findMany({ where: { companyId } });
+    const rows = (
+      await this.prisma.companySetting.findMany({ where: { companyId } })
+    ).filter((r) => !HIDDEN_GROUPS.has(r.group));
 
     const merged: Record<string, Record<string, unknown>> = {};
     for (const [group, defaults] of Object.entries(SETTINGS_DEFAULTS)) {
@@ -184,8 +206,17 @@ export class SettingsService {
   }
 
   async getGroup(companyId: string, group: string) {
-    const rows = await this.prisma.companySetting.findMany({ where: { companyId, group } });
-    const out: Record<string, unknown> = { ...(SETTINGS_DEFAULTS[group] ?? {}) };
+    if (HIDDEN_GROUPS.has(group)) {
+      throw new ForbiddenException(
+        `Settings group "${group}" is read through its own window.`,
+      );
+    }
+    const rows = await this.prisma.companySetting.findMany({
+      where: { companyId, group },
+    });
+    const out: Record<string, unknown> = {
+      ...(SETTINGS_DEFAULTS[group] ?? {}),
+    };
     for (const r of rows) out[r.key] = r.value;
     return out;
   }
@@ -195,8 +226,48 @@ export class SettingsService {
    * a tab can save itself without clobbering settings owned by another tab.
    */
   async upsertGroup(companyId: string, userId: string, dto: UpsertSettingsDto) {
-    await this.bulkUpsertSettings(companyId, dto.group, Object.entries(dto.values ?? {}), userId);
+    this.assertGenericWrite(dto.group);
+    const entries = Object.entries(dto.values ?? {});
+    await this.prisma.$transaction(async (tx) => {
+      const before = await this.currentValues(
+        tx,
+        companyId,
+        dto.group,
+        entries.map(([k]) => k),
+      );
+      await this.bulkUpsertSettings(companyId, dto.group, entries, userId, tx);
+      await writeAuditEvent(tx, {
+        companyId,
+        actorId: userId,
+        action: 'settings.updated',
+        refType: 'settings',
+        refId: dto.group,
+        before,
+        after: dto.values ?? {},
+      });
+    });
     return this.getGroup(companyId, dto.group);
+  }
+
+  private assertGenericWrite(group: string) {
+    if (OWN_WINDOW_GROUPS.has(group)) {
+      throw new ForbiddenException(
+        `Settings group "${group}" is changed in its own window.`,
+      );
+    }
+  }
+
+  private async currentValues(
+    tx: Prisma.TransactionClient,
+    companyId: string,
+    group: string,
+    keys?: string[],
+  ) {
+    const rows = await tx.companySetting.findMany({
+      where: { companyId, group, ...(keys ? { key: { in: keys } } : {}) },
+      select: { key: true, value: true },
+    });
+    return Object.fromEntries(rows.map((r) => [r.key, r.value]));
   }
 
   /**
@@ -236,14 +307,36 @@ export class SettingsService {
 
   /** Restores a group (or one key) to its shipped default by deleting overrides. */
   async reset(companyId: string, group: string, key?: string) {
-    await this.prisma.companySetting.deleteMany({
-      where: { companyId, group, ...(key ? { key } : {}) },
+    this.assertGenericWrite(group);
+    await this.prisma.$transaction(async (tx) => {
+      const before = await this.currentValues(
+        tx,
+        companyId,
+        group,
+        key ? [key] : undefined,
+      );
+      await tx.companySetting.deleteMany({
+        where: { companyId, group, ...(key ? { key } : {}) },
+      });
+      await writeAuditEvent(tx, {
+        companyId,
+        action: 'settings.reset',
+        refType: 'settings',
+        refId: group,
+        before,
+        after: { reset: key ?? 'all' },
+      });
     });
     return this.getGroup(companyId, group);
   }
 
   /** Single value with a fallback, for code that needs one setting. */
-  async get<T>(companyId: string, group: string, key: string, fallback: T): Promise<T> {
+  async get<T>(
+    companyId: string,
+    group: string,
+    key: string,
+    fallback: T,
+  ): Promise<T> {
     const row = await this.prisma.companySetting.findUnique({
       where: { companyId_group_key: { companyId, group, key } },
     });
@@ -290,7 +383,10 @@ export class SettingsService {
   async saveCompanyDetails(
     companyId: string,
     userId: string,
-    dto: { company?: UpdateCompanyDetailsDto; details?: Record<string, unknown> },
+    dto: {
+      company?: UpdateCompanyDetailsDto;
+      details?: Record<string, unknown>;
+    },
   ) {
     const detailEntries = Object.entries(dto.details ?? {});
 
@@ -301,12 +397,28 @@ export class SettingsService {
             where: { id: companyId },
             data: {
               ...dto.company,
-              branding: dto.company.branding as Prisma.InputJsonValue | undefined,
+              branding: dto.company.branding as
+                | Prisma.InputJsonValue
+                | undefined,
             },
           });
         }
 
-        await this.bulkUpsertSettings(companyId, COMPANY_DETAILS_GROUP, detailEntries, userId, tx);
+        await this.bulkUpsertSettings(
+          companyId,
+          COMPANY_DETAILS_GROUP,
+          detailEntries,
+          userId,
+          tx,
+        );
+        await writeAuditEvent(tx, {
+          companyId,
+          actorId: userId,
+          action: 'company_details.updated',
+          refType: 'company',
+          refId: companyId,
+          after: { company: dto.company ?? {}, details: dto.details ?? {} },
+        });
       },
       { timeout: 15_000, maxWait: 10_000 },
     );
@@ -337,21 +449,38 @@ export class SettingsService {
     dto: { documentType?: string; settings: Record<string, unknown> },
   ) {
     const documentType = dto.documentType ?? null;
-    const existing = await this.prisma.documentSetting.findFirst({
-      where: { companyId, documentType },
-    });
-
-    // Merge rather than replace, matching how the settings groups behave.
-    const merged = { ...((existing?.settings as object) ?? {}), ...dto.settings };
-
-    if (existing) {
-      return this.prisma.documentSetting.update({
-        where: { id: existing.id },
-        data: { settings: merged as Prisma.InputJsonValue },
+    return this.prisma.$transaction(async (tx) => {
+      const existing = await tx.documentSetting.findFirst({
+        where: { companyId, documentType },
       });
-    }
-    return this.prisma.documentSetting.create({
-      data: { companyId, documentType, settings: merged as Prisma.InputJsonValue },
+
+      // Merge rather than replace, matching how the settings groups behave.
+      const merged = {
+        ...((existing?.settings as object) ?? {}),
+        ...dto.settings,
+      };
+
+      const saved = existing
+        ? await tx.documentSetting.update({
+            where: { id: existing.id },
+            data: { settings: merged as Prisma.InputJsonValue },
+          })
+        : await tx.documentSetting.create({
+            data: {
+              companyId,
+              documentType,
+              settings: merged as Prisma.InputJsonValue,
+            },
+          });
+      await writeAuditEvent(tx, {
+        companyId,
+        action: existing ? 'documentSetting.update' : 'documentSetting.create',
+        refType: 'documentSetting',
+        refId: saved.id,
+        before: existing?.settings,
+        after: merged,
+      });
+      return saved;
     });
   }
 }

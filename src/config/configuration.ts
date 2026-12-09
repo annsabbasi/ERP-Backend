@@ -1,3 +1,23 @@
+export const JWT_SECRET_MIN_LENGTH = 32;
+
+/**
+ * Tokens signed with a guessable key can be forged, super-admin ones included,
+ * so the server refuses to start rather than fall back to a default. The test
+ * environment only needs one to be present.
+ */
+export function jwtSecretFrom(env: NodeJS.ProcessEnv): string {
+  const secret = env.JWT_SECRET ?? '';
+  const isTest = env.NODE_ENV === 'test';
+  if (!secret || (!isTest && secret.length < JWT_SECRET_MIN_LENGTH)) {
+    throw new Error(
+      isTest
+        ? 'JWT_SECRET must be set.'
+        : `JWT_SECRET must be set and at least ${JWT_SECRET_MIN_LENGTH} characters long.`,
+    );
+  }
+  return secret;
+}
+
 export default () => ({
   port: parseInt(process.env.PORT ?? '3070', 10) || 3070,
   nodeEnv: process.env.NODE_ENV || 'development',
@@ -9,7 +29,7 @@ export default () => ({
   },
 
   jwt: {
-    secret: process.env.JWT_SECRET || 'secret',
+    secret: jwtSecretFrom(process.env),
     // Short-lived access token (Section 6.1).
     accessExpiresIn: process.env.JWT_ACCESS_EXPIRES_IN || '15m',
     // Refresh tokens are stored in DB (hashed); this is just the cookie/payload TTL.
@@ -31,6 +51,12 @@ export default () => ({
 
   cors: {
     origin: process.env.CORS_ORIGIN || '*',
+  },
+
+  security: {
+    // 32 bytes, hex or base64. Encrypts secrets kept in company settings, such
+    // as each company's mail server password. Changing it makes those unreadable.
+    settingsEncryptionKey: process.env.SETTINGS_ENCRYPTION_KEY || '',
   },
 
   // Notifications (Section 6.10).

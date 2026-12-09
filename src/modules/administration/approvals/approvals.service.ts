@@ -5,9 +5,15 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import { ApprovalDecision, ApprovalRequestStatus, Prisma } from '@prisma/client';
+import {
+  ApprovalDecision,
+  ApprovalRequestStatus,
+  Prisma,
+} from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 import { applyApprovedRequest } from './approval-effects';
+import { ALERT_EVENTS, fireAlert } from '../alerts/alert-events';
+import { NotificationsService } from '../../notifications/notifications.service';
 import {
   ApprovalDecisionDto,
   CreateApprovalStageDto,
@@ -18,7 +24,11 @@ import {
 } from '../administration.dto';
 
 type Condition = { field: string; op: string; value: unknown };
-type Terms = { always?: boolean; match?: 'all' | 'any'; conditions?: Condition[] };
+type Terms = {
+  always?: boolean;
+  match?: 'all' | 'any';
+  conditions?: Condition[];
+};
 
 const REQUEST_INCLUDE = {
   template: { select: { id: true, name: true, documentTypes: true } },
@@ -28,11 +38,17 @@ const REQUEST_INCLUDE = {
     include: {
       stage: {
         include: {
-          approvers: { include: { user: { select: { id: true, name: true, email: true } } } },
+          approvers: {
+            include: {
+              user: { select: { id: true, name: true, email: true } },
+            },
+          },
         },
       },
       decisions: {
-        include: { approver: { select: { id: true, name: true, email: true } } },
+        include: {
+          approver: { select: { id: true, name: true, email: true } },
+        },
       },
     },
   },
@@ -50,14 +66,19 @@ const REQUEST_INCLUDE = {
  */
 @Injectable()
 export class ApprovalsService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly notifications: NotificationsService,
+  ) {}
 
   // ── STAGES ─────────────────────────────────────────────────────────────────
   listStages(companyId: string) {
     return this.prisma.approvalStage.findMany({
       where: { companyId },
       include: {
-        approvers: { include: { user: { select: { id: true, name: true, email: true } } } },
+        approvers: {
+          include: { user: { select: { id: true, name: true, email: true } } },
+        },
         _count: { select: { templateStages: true } },
       },
       orderBy: { name: 'asc' },
@@ -67,7 +88,11 @@ export class ApprovalsService {
   async getStage(companyId: string, id: string) {
     const stage = await this.prisma.approvalStage.findFirst({
       where: { id, companyId },
-      include: { approvers: { include: { user: { select: { id: true, name: true, email: true } } } } },
+      include: {
+        approvers: {
+          include: { user: { select: { id: true, name: true, email: true } } },
+        },
+      },
     });
     if (!stage) throw new NotFoundException('Approval stage not found');
     return stage;
@@ -75,7 +100,10 @@ export class ApprovalsService {
 
   async createStage(companyId: string, dto: CreateApprovalStageDto) {
     await this.assertUsersInCompany(companyId, dto.approverIds);
-    if (dto.requiredApprovals && dto.requiredApprovals > dto.approverIds.length) {
+    if (
+      dto.requiredApprovals &&
+      dto.requiredApprovals > dto.approverIds.length
+    ) {
       throw new BadRequestException(
         `requiredApprovals (${dto.requiredApprovals}) exceeds the ${dto.approverIds.length} ` +
           `approver(s) assigned — the stage could never clear.`,
@@ -91,13 +119,22 @@ export class ApprovalsService {
         isActive: dto.isActive ?? true,
         approvers: { create: dto.approverIds.map((userId) => ({ userId })) },
       },
-      include: { approvers: { include: { user: { select: { id: true, name: true, email: true } } } } },
+      include: {
+        approvers: {
+          include: { user: { select: { id: true, name: true, email: true } } },
+        },
+      },
     });
   }
 
-  async updateStage(companyId: string, id: string, dto: UpdateApprovalStageDto) {
+  async updateStage(
+    companyId: string,
+    id: string,
+    dto: UpdateApprovalStageDto,
+  ) {
     await this.getStage(companyId, id);
-    if (dto.approverIds) await this.assertUsersInCompany(companyId, dto.approverIds);
+    if (dto.approverIds)
+      await this.assertUsersInCompany(companyId, dto.approverIds);
 
     return this.prisma.$transaction(async (tx) => {
       if (dto.approverIds) {
@@ -107,13 +144,29 @@ export class ApprovalsService {
         where: { id },
         data: {
           ...(dto.name !== undefined ? { name: dto.name } : {}),
-          ...(dto.description !== undefined ? { description: dto.description } : {}),
-          ...(dto.requiredApprovals !== undefined ? { requiredApprovals: dto.requiredApprovals } : {}),
+          ...(dto.description !== undefined
+            ? { description: dto.description }
+            : {}),
+          ...(dto.requiredApprovals !== undefined
+            ? { requiredApprovals: dto.requiredApprovals }
+            : {}),
           ...(dto.remarks !== undefined ? { remarks: dto.remarks } : {}),
           ...(dto.isActive !== undefined ? { isActive: dto.isActive } : {}),
-          ...(dto.approverIds ? { approvers: { create: dto.approverIds.map((userId) => ({ userId })) } } : {}),
+          ...(dto.approverIds
+            ? {
+                approvers: {
+                  create: dto.approverIds.map((userId) => ({ userId })),
+                },
+              }
+            : {}),
         },
-        include: { approvers: { include: { user: { select: { id: true, name: true, email: true } } } } },
+        include: {
+          approvers: {
+            include: {
+              user: { select: { id: true, name: true, email: true } },
+            },
+          },
+        },
       });
     });
   }
@@ -121,7 +174,9 @@ export class ApprovalsService {
   async removeStage(companyId: string, id: string) {
     const stage = await this.prisma.approvalStage.findFirst({
       where: { id, companyId },
-      include: { _count: { select: { templateStages: true, requestStages: true } } },
+      include: {
+        _count: { select: { templateStages: true, requestStages: true } },
+      },
     });
     if (!stage) throw new NotFoundException('Approval stage not found');
     if (stage._count.templateStages > 0) {
@@ -143,8 +198,13 @@ export class ApprovalsService {
     return this.prisma.approvalTemplate.findMany({
       where: { companyId },
       include: {
-        originators: { include: { user: { select: { id: true, name: true, email: true } } } },
-        stages: { orderBy: { ordering: 'asc' }, include: { stage: { select: { id: true, name: true } } } },
+        originators: {
+          include: { user: { select: { id: true, name: true, email: true } } },
+        },
+        stages: {
+          orderBy: { ordering: 'asc' },
+          include: { stage: { select: { id: true, name: true } } },
+        },
         _count: { select: { requests: true } },
       },
       orderBy: { name: 'asc' },
@@ -155,12 +215,18 @@ export class ApprovalsService {
     const t = await this.prisma.approvalTemplate.findFirst({
       where: { id, companyId },
       include: {
-        originators: { include: { user: { select: { id: true, name: true, email: true } } } },
+        originators: {
+          include: { user: { select: { id: true, name: true, email: true } } },
+        },
         stages: {
           orderBy: { ordering: 'asc' },
           include: {
             stage: {
-              include: { approvers: { include: { user: { select: { id: true, name: true } } } } },
+              include: {
+                approvers: {
+                  include: { user: { select: { id: true, name: true } } },
+                },
+              },
             },
           },
         },
@@ -172,7 +238,8 @@ export class ApprovalsService {
 
   async createTemplate(companyId: string, dto: CreateApprovalTemplateDto) {
     await this.assertStagesInCompany(companyId, dto.stageIds);
-    if (dto.originatorIds?.length) await this.assertUsersInCompany(companyId, dto.originatorIds);
+    if (dto.originatorIds?.length)
+      await this.assertUsersInCompany(companyId, dto.originatorIds);
 
     return this.prisma.approvalTemplate.create({
       data: {
@@ -184,41 +251,94 @@ export class ApprovalsService {
         terms: (dto.terms ?? {}) as Prisma.InputJsonValue,
         validFrom: dto.validFrom ? new Date(dto.validFrom) : null,
         validTo: dto.validTo ? new Date(dto.validTo) : null,
-        originators: { create: (dto.originatorIds ?? []).map((userId) => ({ userId })) },
-        stages: { create: dto.stageIds.map((stageId, ordering) => ({ stageId, ordering })) },
+        originators: {
+          create: (dto.originatorIds ?? []).map((userId) => ({ userId })),
+        },
+        stages: {
+          create: dto.stageIds.map((stageId, ordering) => ({
+            stageId,
+            ordering,
+          })),
+        },
       },
       include: {
-        originators: { include: { user: { select: { id: true, name: true } } } },
-        stages: { orderBy: { ordering: 'asc' }, include: { stage: { select: { id: true, name: true } } } },
+        originators: {
+          include: { user: { select: { id: true, name: true } } },
+        },
+        stages: {
+          orderBy: { ordering: 'asc' },
+          include: { stage: { select: { id: true, name: true } } },
+        },
       },
     });
   }
 
-  async updateTemplate(companyId: string, id: string, dto: UpdateApprovalTemplateDto) {
+  async updateTemplate(
+    companyId: string,
+    id: string,
+    dto: UpdateApprovalTemplateDto,
+  ) {
     await this.getTemplate(companyId, id);
     if (dto.stageIds) await this.assertStagesInCompany(companyId, dto.stageIds);
-    if (dto.originatorIds?.length) await this.assertUsersInCompany(companyId, dto.originatorIds);
+    if (dto.originatorIds?.length)
+      await this.assertUsersInCompany(companyId, dto.originatorIds);
 
     return this.prisma.$transaction(async (tx) => {
-      if (dto.stageIds) await tx.approvalTemplateStage.deleteMany({ where: { templateId: id } });
-      if (dto.originatorIds) await tx.approvalTemplateOriginator.deleteMany({ where: { templateId: id } });
+      if (dto.stageIds)
+        await tx.approvalTemplateStage.deleteMany({
+          where: { templateId: id },
+        });
+      if (dto.originatorIds)
+        await tx.approvalTemplateOriginator.deleteMany({
+          where: { templateId: id },
+        });
 
       return tx.approvalTemplate.update({
         where: { id },
         data: {
           ...(dto.name !== undefined ? { name: dto.name } : {}),
-          ...(dto.description !== undefined ? { description: dto.description } : {}),
+          ...(dto.description !== undefined
+            ? { description: dto.description }
+            : {}),
           ...(dto.isActive !== undefined ? { isActive: dto.isActive } : {}),
-          ...(dto.documentTypes !== undefined ? { documentTypes: dto.documentTypes } : {}),
-          ...(dto.terms !== undefined ? { terms: dto.terms as Prisma.InputJsonValue } : {}),
-          ...(dto.validFrom !== undefined ? { validFrom: dto.validFrom ? new Date(dto.validFrom) : null } : {}),
-          ...(dto.validTo !== undefined ? { validTo: dto.validTo ? new Date(dto.validTo) : null } : {}),
-          ...(dto.originatorIds ? { originators: { create: dto.originatorIds.map((userId) => ({ userId })) } } : {}),
-          ...(dto.stageIds ? { stages: { create: dto.stageIds.map((stageId, ordering) => ({ stageId, ordering })) } } : {}),
+          ...(dto.documentTypes !== undefined
+            ? { documentTypes: dto.documentTypes }
+            : {}),
+          ...(dto.terms !== undefined
+            ? { terms: dto.terms as Prisma.InputJsonValue }
+            : {}),
+          ...(dto.validFrom !== undefined
+            ? { validFrom: dto.validFrom ? new Date(dto.validFrom) : null }
+            : {}),
+          ...(dto.validTo !== undefined
+            ? { validTo: dto.validTo ? new Date(dto.validTo) : null }
+            : {}),
+          ...(dto.originatorIds
+            ? {
+                originators: {
+                  create: dto.originatorIds.map((userId) => ({ userId })),
+                },
+              }
+            : {}),
+          ...(dto.stageIds
+            ? {
+                stages: {
+                  create: dto.stageIds.map((stageId, ordering) => ({
+                    stageId,
+                    ordering,
+                  })),
+                },
+              }
+            : {}),
         },
         include: {
-          originators: { include: { user: { select: { id: true, name: true } } } },
-          stages: { orderBy: { ordering: 'asc' }, include: { stage: { select: { id: true, name: true } } } },
+          originators: {
+            include: { user: { select: { id: true, name: true } } },
+          },
+          stages: {
+            orderBy: { ordering: 'asc' },
+            include: { stage: { select: { id: true, name: true } } },
+          },
         },
       });
     });
@@ -253,7 +373,11 @@ export class ApprovalsService {
    * at the call site would let the two drift, and a preflight that disagrees
    * with the real thing is worse than no preflight.
    */
-  async matchingTemplates(companyId: string, originatorId: string, dto: SubmitForApprovalDto) {
+  async matchingTemplates(
+    companyId: string,
+    originatorId: string,
+    dto: SubmitForApprovalDto,
+  ) {
     const now = new Date();
     const templates = await this.prisma.approvalTemplate.findMany({
       where: {
@@ -274,7 +398,8 @@ export class ApprovalsService {
     return templates.filter((t) => {
       // No originators listed means the template watches everyone.
       const watchesOriginator =
-        t.originators.length === 0 || t.originators.some((o) => o.userId === originatorId);
+        t.originators.length === 0 ||
+        t.originators.some((o) => o.userId === originatorId);
       if (!watchesOriginator) return false;
       return this.termsMatch(t.terms as Terms, dto.document);
     });
@@ -288,12 +413,20 @@ export class ApprovalsService {
    * `required: false`. This mirrors that, so a preflight cannot report
    * "routable" for a template `submit` will silently pass over.
    */
-  async wouldRoute(companyId: string, originatorId: string, dto: SubmitForApprovalDto) {
+  async wouldRoute(
+    companyId: string,
+    originatorId: string,
+    dto: SubmitForApprovalDto,
+  ) {
     const matched = await this.matchingTemplates(companyId, originatorId, dto);
     return matched.some((t) => t.stages.length > 0);
   }
 
-  async submit(companyId: string, originatorId: string, dto: SubmitForApprovalDto) {
+  async submit(
+    companyId: string,
+    originatorId: string,
+    dto: SubmitForApprovalDto,
+  ) {
     const matched = await this.matchingTemplates(companyId, originatorId, dto);
 
     if (!matched.length) {
@@ -303,23 +436,34 @@ export class ApprovalsService {
     const requests: Awaited<ReturnType<typeof this.getRequest>>[] = [];
     for (const t of matched) {
       if (!t.stages.length) continue; // a template with no stages cannot gate anything
-      const req = await this.prisma.approvalRequest.create({
-        data: {
-          companyId,
-          templateId: t.id,
-          documentType: dto.documentType,
-          documentId: dto.documentId ?? null,
-          documentNumber: dto.documentNumber ?? null,
-          originatorId,
-          remarks: dto.remarks ?? null,
-          documentSnapshot: dto.document as Prisma.InputJsonValue,
-          currentStageOrder: t.stages[0].ordering,
-          stages: {
-            create: t.stages.map((s) => ({ stageId: s.stageId, ordering: s.ordering })),
+      const emailIds: string[] = [];
+      const req = await this.prisma.$transaction(async (tx) => {
+        const created = await tx.approvalRequest.create({
+          data: {
+            companyId,
+            templateId: t.id,
+            documentType: dto.documentType,
+            documentId: dto.documentId ?? null,
+            documentNumber: dto.documentNumber ?? null,
+            originatorId,
+            remarks: dto.remarks ?? null,
+            documentSnapshot: dto.document as Prisma.InputJsonValue,
+            currentStageOrder: t.stages[0].ordering,
+            stages: {
+              create: t.stages.map((s) => ({
+                stageId: s.stageId,
+                ordering: s.ordering,
+              })),
+            },
           },
-        },
-        include: REQUEST_INCLUDE,
+          include: REQUEST_INCLUDE,
+        });
+        emailIds.push(
+          ...(await this.notifyStage(tx, created, created.stages[0])),
+        );
+        return created;
       });
+      this.notifications.deliverAfterCommit(emailIds);
       requests.push(req);
     }
 
@@ -361,8 +505,11 @@ export class ApprovalsService {
       );
     }
 
-    const stage = request.stages.find((s) => s.ordering === request.currentStageOrder);
-    if (!stage) throw new ConflictException('No stage is currently awaiting a decision.');
+    const stage = request.stages.find(
+      (s) => s.ordering === request.currentStageOrder,
+    );
+    if (!stage)
+      throw new ConflictException('No stage is currently awaiting a decision.');
 
     // The named approver, or whoever is standing in for them right now.
     const effectiveApproverId = await this.resolveApprover(
@@ -378,11 +525,19 @@ export class ApprovalsService {
       );
     }
     if (stage.decisions.some((d) => d.approverId === approverId)) {
-      throw new ConflictException('You have already recorded a decision on this stage.');
+      throw new ConflictException(
+        'You have already recorded a decision on this stage.',
+      );
     }
 
     try {
-      return await this.recordDecision(request, stage, approverId, effectiveApproverId, dto);
+      return await this.recordDecision(
+        request,
+        stage,
+        approverId,
+        effectiveApproverId,
+        dto,
+      );
     } catch (e) {
       // Two approvers deciding at the same instant both pass the in-memory
       // "already decided" check above, because both read the stage before
@@ -394,7 +549,9 @@ export class ApprovalsService {
         e.code === 'P2002' &&
         String(e.meta?.target ?? '').includes('approverId')
       ) {
-        throw new ConflictException('You have already recorded a decision on this stage.');
+        throw new ConflictException(
+          'You have already recorded a decision on this stage.',
+        );
       }
       throw e;
     }
@@ -407,7 +564,8 @@ export class ApprovalsService {
     effectiveApproverId: string,
     dto: ApprovalDecisionDto,
   ) {
-    return this.prisma.$transaction(async (tx) => {
+    const emailIds: string[] = [];
+    const result = await this.prisma.$transaction(async (tx) => {
       await tx.documentApprovalDecision.create({
         data: {
           requestId: request.id,
@@ -415,7 +573,8 @@ export class ApprovalsService {
           approverId,
           decision: dto.decision,
           remarks: dto.remarks ?? null,
-          onBehalfOfId: effectiveApproverId === approverId ? null : effectiveApproverId,
+          onBehalfOfId:
+            effectiveApproverId === approverId ? null : effectiveApproverId,
         },
       });
 
@@ -423,27 +582,42 @@ export class ApprovalsService {
       if (dto.decision === ApprovalDecision.REJECTED) {
         await tx.approvalRequestStage.update({
           where: { id: stage.id },
-          data: { status: ApprovalRequestStatus.REJECTED, resolvedAt: new Date() },
+          data: {
+            status: ApprovalRequestStatus.REJECTED,
+            resolvedAt: new Date(),
+          },
         });
         await tx.approvalRequest.update({
           where: { id: request.id },
-          data: { status: ApprovalRequestStatus.REJECTED, resolvedAt: new Date() },
+          data: {
+            status: ApprovalRequestStatus.REJECTED,
+            resolvedAt: new Date(),
+          },
         });
-        return tx.approvalRequest.findUnique({ where: { id: request.id }, include: REQUEST_INCLUDE });
+        return tx.approvalRequest.findUnique({
+          where: { id: request.id },
+          include: REQUEST_INCLUDE,
+        });
       }
 
-      const approvals = stage.decisions.filter(
-        (d) => d.decision === ApprovalDecision.APPROVED,
-      ).length + 1;
+      const approvals =
+        stage.decisions.filter((d) => d.decision === ApprovalDecision.APPROVED)
+          .length + 1;
 
       if (approvals < stage.stage.requiredApprovals) {
         // Stage still needs more approvals; leave it pending.
-        return tx.approvalRequest.findUnique({ where: { id: request.id }, include: REQUEST_INCLUDE });
+        return tx.approvalRequest.findUnique({
+          where: { id: request.id },
+          include: REQUEST_INCLUDE,
+        });
       }
 
       await tx.approvalRequestStage.update({
         where: { id: stage.id },
-        data: { status: ApprovalRequestStatus.APPROVED, resolvedAt: new Date() },
+        data: {
+          status: ApprovalRequestStatus.APPROVED,
+          resolvedAt: new Date(),
+        },
       });
 
       const next = request.stages
@@ -464,10 +638,61 @@ export class ApprovalsService {
       // earlier would mean pending access is real access.
       if (!next) {
         await applyApprovedRequest(tx, request);
+      } else {
+        emailIds.push(...(await this.notifyStage(tx, request, next)));
       }
 
-      return tx.approvalRequest.findUnique({ where: { id: request.id }, include: REQUEST_INCLUDE });
+      return tx.approvalRequest.findUnique({
+        where: { id: request.id },
+        include: REQUEST_INCLUDE,
+      });
     });
+    this.notifications.deliverAfterCommit(emailIds);
+    return result;
+  }
+
+  /** Tells the stage's approvers, and anyone standing in for them, that a document waits on them. */
+  private async notifyStage(
+    tx: Prisma.TransactionClient,
+    request: {
+      id: string;
+      companyId: string;
+      templateId: string;
+      documentType: string;
+      documentNumber: string | null;
+    },
+    stage: { stage: { name: string; approvers: { userId: string }[] } },
+  ): Promise<string[]> {
+    const approvers = stage.stage.approvers.map((a) => a.userId);
+    if (!approvers.length) return [];
+    const now = new Date();
+    const standIns = await tx.substituteAuthorizer.findMany({
+      where: {
+        companyId: request.companyId,
+        isActive: true,
+        validFrom: { lte: now },
+        validTo: { gte: now },
+        originalUserId: { in: approvers },
+        OR: [{ templateId: null }, { templateId: request.templateId }],
+      },
+      select: { substituteUserId: true },
+    });
+    const document = request.documentNumber
+      ? `${request.documentType} ${request.documentNumber}`
+      : request.documentType;
+    const alert = await fireAlert(
+      tx,
+      request.companyId,
+      ALERT_EVENTS.APPROVAL_PENDING,
+      `${document} is waiting for your approval (${stage.stage.name})`,
+      {
+        requestId: request.id,
+        documentType: request.documentType,
+        documentNumber: request.documentNumber,
+      },
+      [...new Set([...approvers, ...standIns.map((s) => s.substituteUserId)])],
+    );
+    return alert.emailIds;
   }
 
   async cancel(companyId: string, requestId: string, userId: string) {
@@ -476,11 +701,15 @@ export class ApprovalsService {
     });
     if (!request) throw new NotFoundException('Approval request not found');
     if (request.status !== ApprovalRequestStatus.PENDING) {
-      throw new ConflictException(`Request is already ${request.status.toLowerCase()}.`);
+      throw new ConflictException(
+        `Request is already ${request.status.toLowerCase()}.`,
+      );
     }
     // Only the person who raised it can withdraw it; approvers reject instead.
     if (request.originatorId !== userId) {
-      throw new ForbiddenException('Only the originator can cancel an approval request.');
+      throw new ForbiddenException(
+        'Only the originator can cancel an approval request.',
+      );
     }
     return this.prisma.approvalRequest.update({
       where: { id: requestId },
@@ -493,7 +722,11 @@ export class ApprovalsService {
   /** Approval Status Report. */
   listRequests(
     companyId: string,
-    filters: { status?: ApprovalRequestStatus; documentType?: string; originatorId?: string } = {},
+    filters: {
+      status?: ApprovalRequestStatus;
+      documentType?: string;
+      originatorId?: string;
+    } = {},
   ) {
     return this.prisma.approvalRequest.findMany({
       where: {
@@ -530,8 +763,12 @@ export class ApprovalsService {
     return pending.filter((r) => {
       const stage = r.stages.find((s) => s.ordering === r.currentStageOrder);
       if (!stage) return false;
-      const isApprover = stage.stage.approvers.some((a) => actAs.includes(a.userId));
-      const alreadyDecided = stage.decisions.some((d) => d.approverId === userId);
+      const isApprover = stage.stage.approvers.some((a) =>
+        actAs.includes(a.userId),
+      );
+      const alreadyDecided = stage.decisions.some(
+        (d) => d.approverId === userId,
+      );
       return isApprover && !alreadyDecided;
     });
   }
@@ -558,12 +795,17 @@ export class ApprovalsService {
         approver: { select: { id: true, name: true, email: true } },
         request: {
           select: {
-            id: true, documentType: true, documentNumber: true, status: true,
+            id: true,
+            documentType: true,
+            documentNumber: true,
+            status: true,
             originator: { select: { id: true, name: true } },
             template: { select: { id: true, name: true } },
           },
         },
-        requestStage: { include: { stage: { select: { id: true, name: true } } } },
+        requestStage: {
+          include: { stage: { select: { id: true, name: true } } },
+        },
       },
       orderBy: { decidedAt: 'desc' },
     });
@@ -575,7 +817,10 @@ export class ApprovalsService {
    * Unknown operators and missing fields evaluate to false rather than throwing:
    * a mis-typed condition should fail to trigger, never block every save.
    */
-  private termsMatch(terms: Terms | null | undefined, doc: Record<string, unknown>): boolean {
+  private termsMatch(
+    terms: Terms | null | undefined,
+    doc: Record<string, unknown>,
+  ): boolean {
     if (!terms || Object.keys(terms).length === 0) return true;
     if (terms.always) return true;
 
@@ -585,20 +830,32 @@ export class ApprovalsService {
     const results = conditions.map((c) => {
       const actual = readPath(doc, c.field);
       switch (c.op) {
-        case 'eq': return actual === c.value;
-        case 'neq': return actual !== c.value;
-        case 'gt': return num(actual) > num(c.value);
-        case 'gte': return num(actual) >= num(c.value);
-        case 'lt': return num(actual) < num(c.value);
-        case 'lte': return num(actual) <= num(c.value);
-        case 'in': return Array.isArray(c.value) && c.value.includes(actual as never);
+        case 'eq':
+          return actual === c.value;
+        case 'neq':
+          return actual !== c.value;
+        case 'gt':
+          return num(actual) > num(c.value);
+        case 'gte':
+          return num(actual) >= num(c.value);
+        case 'lt':
+          return num(actual) < num(c.value);
+        case 'lte':
+          return num(actual) <= num(c.value);
+        case 'in':
+          return Array.isArray(c.value) && c.value.includes(actual as never);
         case 'contains':
-          return String(actual ?? '').toLowerCase().includes(String(c.value ?? '').toLowerCase());
-        default: return false;
+          return String(actual ?? '')
+            .toLowerCase()
+            .includes(String(c.value ?? '').toLowerCase());
+        default:
+          return false;
       }
     });
 
-    return (terms.match ?? 'all') === 'any' ? results.some(Boolean) : results.every(Boolean);
+    return (terms.match ?? 'all') === 'any'
+      ? results.some(Boolean)
+      : results.every(Boolean);
   }
 
   /** Returns the id this user is effectively approving as, or null if they cannot. */
@@ -625,7 +882,10 @@ export class ApprovalsService {
     return sub?.originalUserId ?? null;
   }
 
-  private async activeSubstitutions(companyId: string, userId: string): Promise<string[]> {
+  private async activeSubstitutions(
+    companyId: string,
+    userId: string,
+  ): Promise<string[]> {
     const now = new Date();
     const subs = await this.prisma.substituteAuthorizer.findMany({
       where: {
@@ -646,7 +906,9 @@ export class ApprovalsService {
       where: { id: { in: userIds }, companyId },
     });
     if (found !== new Set(userIds).size) {
-      throw new BadRequestException('One or more users do not belong to this company.');
+      throw new BadRequestException(
+        'One or more users do not belong to this company.',
+      );
     }
   }
 
@@ -655,7 +917,9 @@ export class ApprovalsService {
       where: { id: { in: stageIds }, companyId },
     });
     if (found !== new Set(stageIds).size) {
-      throw new BadRequestException('One or more approval stages do not belong to this company.');
+      throw new BadRequestException(
+        'One or more approval stages do not belong to this company.',
+      );
     }
   }
 }
@@ -663,7 +927,13 @@ export class ApprovalsService {
 function readPath(obj: Record<string, unknown>, path: string): unknown {
   return path
     .split('.')
-    .reduce<unknown>((acc, k) => (acc && typeof acc === 'object' ? (acc as Record<string, unknown>)[k] : undefined), obj);
+    .reduce<unknown>(
+      (acc, k) =>
+        acc && typeof acc === 'object'
+          ? (acc as Record<string, unknown>)[k]
+          : undefined,
+      obj,
+    );
 }
 
 function num(v: unknown): number {

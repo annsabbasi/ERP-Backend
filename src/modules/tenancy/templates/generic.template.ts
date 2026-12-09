@@ -38,6 +38,7 @@ export const GENERIC_TEMPLATE: IndustryTemplate = {
         'hr-payroll.manager',
         'financials.accountant',
         'financials.fixed_assets',
+        'administration.setup',
       ],
     },
     {

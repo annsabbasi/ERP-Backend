@@ -5,10 +5,13 @@ import { AppModule } from './app.module';
 import { AllExceptionsFilter } from './common/filters/all-exceptions.filter';
 import { ResponseInterceptor } from './common/interceptors/response.interceptor';
 import { RequestIdInterceptor } from './common/interceptors/request-id.interceptor';
+import { jwtSecretFrom } from './config/configuration';
 
 async function bootstrap() {
-  if (process.env.NODE_ENV === 'production' && !process.env.JWT_SECRET) {
-    console.error('FATAL: JWT_SECRET environment variable is required in production');
+  try {
+    jwtSecretFrom(process.env);
+  } catch (err) {
+    console.error(`FATAL: ${(err as Error).message}`);
     process.exit(1);
   }
 

@@ -47,6 +47,9 @@ export class PermissionsGuard implements CanActivate {
     const { user } = context.switchToHttp().getRequest();
     if (!user) return false;
     if (user.isSuperAdmin) return true;
+    if (required.some((r) => r.startsWith('platform.'))) {
+      throw new ForbiddenException('Only platform administrators can do this.');
+    }
 
     const held: { key: string; scope: string }[] = (user.permissions ?? []).map((p: string) => {
       const [key, scope = 'ALL'] = p.split(':');

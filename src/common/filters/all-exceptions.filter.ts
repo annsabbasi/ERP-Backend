@@ -26,8 +26,10 @@ import { randomUUID } from 'node:crypto';
  */
 /** Readable text for the CHECK constraints a user can actually run into. */
 const CHECK_MESSAGES: Record<string, string> = {
-  payroll_runs_regular_needs_period: 'A Regular payroll run needs a Pay Period.',
-  payroll_runs_run_type_check: 'Run type must be Regular, Supplementary, Off-cycle or Bonus.',
+  payroll_runs_regular_needs_period:
+    'A Regular payroll run needs a Pay Period.',
+  payroll_runs_run_type_check:
+    'Run type must be Regular, Supplementary, Off-cycle or Bonus.',
   payroll_runs_status_check: 'That payroll run status is not allowed.',
   loan_recoveries_amount_positive: 'A loan recovery must be a positive amount.',
   loan_recoveries_source_check:
@@ -41,6 +43,28 @@ const CHECK_MESSAGES: Record<string, string> = {
     'An account number is 4–34 letters, digits or dashes.',
 };
 
+/** A machine-readable code the client acts on (e.g. PASSWORD_EXPIRED). */
+function errorCode(exception: unknown): string | undefined {
+  if (!(exception instanceof HttpException)) return undefined;
+  const res = exception.getResponse();
+  const code =
+    typeof res === 'object' ? (res as { code?: unknown }).code : undefined;
+  return typeof code === 'string' ? code : undefined;
+}
+
+/** Line-by-line reasons a validator gave, so the client can list them. */
+function errorProblems(exception: unknown): string[] | undefined {
+  if (!(exception instanceof HttpException)) return undefined;
+  const res = exception.getResponse();
+  const problems =
+    typeof res === 'object'
+      ? (res as { problems?: unknown }).problems
+      : undefined;
+  return Array.isArray(problems) && problems.every((p) => typeof p === 'string')
+    ? problems
+    : undefined;
+}
+
 @Catch()
 export class AllExceptionsFilter implements ExceptionFilter {
   private readonly logger = new Logger('ExceptionFilter');
@@ -51,10 +75,14 @@ export class AllExceptionsFilter implements ExceptionFilter {
     const request = ctx.getRequest<Request>();
 
     const { status, message, reference } = this.translate(exception, request);
+    const code = errorCode(exception);
+    const problems = errorProblems(exception);
 
     response.status(status).json({
       statusCode: status,
       message,
+      ...(code ? { code } : {}),
+      ...(problems ? { problems } : {}),
       ...(reference ? { reference } : {}),
       timestamp: new Date().toISOString(),
       path: request.url,
@@ -66,7 +94,10 @@ export class AllExceptionsFilter implements ExceptionFilter {
       const res = exception.getResponse();
       return {
         status: exception.getStatus(),
-        message: typeof res === 'object' ? (res as { message?: unknown }).message : res,
+        message:
+          typeof res === 'object'
+            ? (res as { message?: unknown }).message
+            : res,
         reference: undefined as string | undefined,
       };
     }
@@ -77,16 +108,23 @@ export class AllExceptionsFilter implements ExceptionFilter {
         // Still worth logging: a constraint violation reaching the filter means
         // some service skipped its own validation.
         const line = `${request.method} ${request.url} → ${mapped.status} (Prisma ${exception.code}) ${mapped.message}`;
-        if ((mapped as { log?: string }).log === 'error') this.logger.error(line);
+        if ((mapped as { log?: string }).log === 'error')
+          this.logger.error(line);
         else this.logger.warn(line);
-        return { status: mapped.status, message: mapped.message, reference: undefined };
+        return {
+          status: mapped.status,
+          message: mapped.message,
+          reference: undefined,
+        };
       }
     }
 
     // Raised by the loan_recoveries_guard trigger; the services translate it
     // with context, this catches any path that did not.
     if ((exception as Error)?.message?.includes('LOAN_OVER_RECOVERY')) {
-      this.logger.warn(`${request.method} ${request.url} → 409 loan over-recovery refused by the database`);
+      this.logger.warn(
+        `${request.method} ${request.url} → 409 loan over-recovery refused by the database`,
+      );
       return {
         status: HttpStatus.CONFLICT,
         message: 'That loan or advance installment has already been recovered.',
@@ -96,15 +134,21 @@ export class AllExceptionsFilter implements ExceptionFilter {
 
     const dbRule = this.fromDatabaseRule(exception);
     if (dbRule) {
-      this.logger.warn(`${request.method} ${request.url} → ${dbRule.status} (database rule) ${dbRule.message}`);
+      this.logger.warn(
+        `${request.method} ${request.url} → ${dbRule.status} (database rule) ${dbRule.message}`,
+      );
       return { ...dbRule, reference: undefined };
     }
 
     if (exception instanceof Prisma.PrismaClientValidationError) {
-      this.logger.error(`${request.method} ${request.url} → Prisma validation error`, exception.message);
+      this.logger.error(
+        `${request.method} ${request.url} → Prisma validation error`,
+        exception.message,
+      );
       return {
         status: HttpStatus.BAD_REQUEST,
-        message: 'The request did not match the expected shape for this resource.',
+        message:
+          'The request did not match the expected shape for this resource.',
         reference: undefined,
       };
     }
@@ -130,12 +174,16 @@ export class AllExceptionsFilter implements ExceptionFilter {
    * presented. Triggers tag their messages `ERP_RULE:`; those are written for a
    * person and become a 409. A CHECK becomes a 400 naming the rule.
    */
-  private fromDatabaseRule(exception: unknown): { status: number; message: string } | null {
+  private fromDatabaseRule(
+    exception: unknown,
+  ): { status: number; message: string } | null {
     const text = exception instanceof Error ? exception.message : '';
     if (!text) return null;
     const rule = /ERP_RULE:\s*(.+?)(?:\\"|"|\n|$)/.exec(text);
     if (rule) {
-      const message = rule[1].replace(/^LOAN_OVER_RECOVERY\s*[—-]\s*/, 'Already recovered: ').trim();
+      const message = rule[1]
+        .replace(/^LOAN_OVER_RECOVERY\s*[—-]\s*/, 'Already recovered: ')
+        .trim();
       return { status: HttpStatus.CONFLICT, message };
     }
     // The ledger guards (erp_journal_entry_guard / _line_guard) refuse with
@@ -143,15 +191,26 @@ export class AllExceptionsFilter implements ExceptionFilter {
     // reports it either as `code: "23001", message: "…"` (query engine) or as
     // "Code: `23001`. Message: `…`" (raw query, P2010).
     const pg =
-      /code:\s*\\?"(\w{5})\\?",\s*message:\s*\\?"(.+?)\\?",\s*severity/.exec(text) ??
-      /Code:\s*`(\w{5})`\.\s*Message:\s*`(.+?)`/.exec(text);
+      /code:\s*\\?"(\w{5})\\?",\s*message:\s*\\?"(.+?)\\?",\s*severity/.exec(
+        text,
+      ) ?? /Code:\s*`(\w{5})`\.\s*Message:\s*`(.+?)`/.exec(text);
     if (pg && pg[1] === '23001') {
-      return { status: HttpStatus.CONFLICT, message: pg[2].replace(/^ERROR:\s*/, '') };
+      return {
+        status: HttpStatus.CONFLICT,
+        message: pg[2].replace(/^ERROR:\s*/, ''),
+      };
     }
-    const check = /violates check constraint \\?"([A-Za-z0-9_]+)\\?"/.exec(text);
+    const check = /violates check constraint \\?"([A-Za-z0-9_]+)\\?"/.exec(
+      text,
+    );
     if (check || /\b23514\b/.test(text)) {
       const name = check?.[1] ?? '';
-      return { status: HttpStatus.BAD_REQUEST, message: CHECK_MESSAGES[name] ?? `This change breaks a data rule${name ? ` (${name})` : ''}.` };
+      return {
+        status: HttpStatus.BAD_REQUEST,
+        message:
+          CHECK_MESSAGES[name] ??
+          `This change breaks a data rule${name ? ` (${name})` : ''}.`,
+      };
     }
     return null;
   }

@@ -1,7 +1,7 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
-import { createHash } from 'crypto';
 import { PrismaService } from '../prisma/prisma.service';
+import { canonicalize, sha256, writeAuditEvent } from './audit-writer';
 
 export interface AuditRecordInput {
   companyId: string | null;
@@ -44,46 +44,20 @@ export class AuditService {
 
   async record(input: AuditRecordInput): Promise<void> {
     try {
-      const last = await this.prisma.auditEvent.findFirst({
-        where: { companyId: input.companyId ?? undefined },
-        orderBy: { at: 'desc' },
-        select: { hash: true },
-      });
-
-      const at = new Date();
-      const canonical = canonicalize({
-        companyId: input.companyId ?? null,
-        actorId: input.actorId ?? null,
-        action: input.action,
-        refType: input.refType ?? null,
-        refId: input.refId ?? null,
-        before: input.before ?? null,
-        after: input.after ?? null,
-        ip: input.ip ?? null,
-        userAgent: input.userAgent ?? null,
-        requestId: input.requestId ?? null,
-        chainHash: last?.hash ?? null,
-        at: at.toISOString(),
-      });
-      const hash = sha256(canonical);
-
-      await this.prisma.auditEvent.create({
-        data: {
-          companyId: input.companyId ?? undefined,
-          actorId: input.actorId ?? undefined,
+      await this.prisma.$transaction((tx) =>
+        writeAuditEvent(tx, {
+          companyId: input.companyId,
+          actorId: input.actorId,
           action: input.action,
           refType: input.refType,
           refId: input.refId,
-          before: input.before === undefined ? undefined : (input.before as Prisma.InputJsonValue),
-          after: input.after === undefined ? undefined : (input.after as Prisma.InputJsonValue),
+          before: input.before,
+          after: input.after,
           ip: input.ip,
           userAgent: input.userAgent,
           requestId: input.requestId,
-          hash,
-          chainHash: last?.hash ?? null,
-          at,
-        },
-      });
+        }),
+      );
 
       if (input.alsoActivityLog !== false) {
         await this.prisma.activityLog.create({
@@ -200,7 +174,7 @@ export class AuditService {
    */
   async verifyChain(companyId: string | null): Promise<{ ok: boolean; firstBreakAt?: string }> {
     const events = await this.prisma.auditEvent.findMany({
-      where: { companyId: companyId ?? undefined },
+      where: { companyId },
       orderBy: { at: 'asc' },
     });
     let prevHash: string | null = null;
@@ -214,17 +188,3 @@ export class AuditService {
   }
 }
 
-// ── Helpers ─────────────────────────────────────────────────────────────────
-
-function sha256(input: string): string {
-  return createHash('sha256').update(input).digest('hex');
-}
-
-/** Stable JSON serialization with sorted keys — required so a hash is reproducible. */
-function canonicalize(value: unknown): string {
-  if (value === null || typeof value !== 'object') return JSON.stringify(value);
-  if (Array.isArray(value)) return `[${value.map((v) => canonicalize(v)).join(',')}]`;
-  const obj = value as Record<string, unknown>;
-  const keys = Object.keys(obj).sort();
-  return `{${keys.map((k) => `${JSON.stringify(k)}:${canonicalize(obj[k])}`).join(',')}}`;
-}

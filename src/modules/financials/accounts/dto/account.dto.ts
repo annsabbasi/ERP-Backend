@@ -1,4 +1,9 @@
-import { ApiProperty, ApiPropertyOptional, OmitType, PartialType } from '@nestjs/swagger';
+import {
+  ApiProperty,
+  ApiPropertyOptional,
+  OmitType,
+  PartialType,
+} from '@nestjs/swagger';
 import { AccountSubtype, AccountType } from '@prisma/client';
 import {
   IsBoolean,
@@ -13,11 +18,16 @@ import {
 } from 'class-validator';
 
 export class CreateAccountDto {
-  @ApiProperty({ example: '3010', description: 'Account code, 2-digit pure numeric format up to 7 levels (14 digits max)' })
+  @ApiProperty({
+    example: '3010',
+    description:
+      'Account code, 2-digit pure numeric format up to 7 levels (14 digits max)',
+  })
   @IsString()
   @IsNotEmpty({ message: 'Account code is required' })
   @Matches(/^(\d{2}){1,7}$/, {
-    message: 'code must follow 2-digit pure numeric format up to 7 levels (e.g. 30, 3010, 301001)',
+    message:
+      'code must follow 2-digit pure numeric format up to 7 levels (e.g. 30, 3010, 301001)',
   })
   code!: string;
 
@@ -57,7 +67,8 @@ export class CreateAccountDto {
 
   @ApiPropertyOptional({
     default: false,
-    description: 'Control accounts only accept lines that carry a business partner',
+    description:
+      'Control accounts only accept lines that carry a business partner',
   })
   @IsOptional()
   @IsBoolean()
@@ -78,11 +89,15 @@ export class CreateAccountDto {
   @IsString()
   cashFlowLineItemId?: string;
 
-  @ApiPropertyOptional({ description: 'Depth in the CoA tree; derived if omitted' })
+  @ApiPropertyOptional({
+    description: 'Depth in the CoA tree; derived if omitted',
+  })
   @IsOptional()
   @IsInt()
   @Min(1)
   level?: number;
 }
 
-export class UpdateAccountDto extends PartialType(OmitType(CreateAccountDto, ['code'] as const)) {}
+export class UpdateAccountDto extends PartialType(
+  OmitType(CreateAccountDto, ['code'] as const),
+) {}
