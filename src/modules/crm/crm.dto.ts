@@ -139,7 +139,7 @@ export class CreateBusinessPartnerDto {
 
   @ApiPropertyOptional({ type: [BpAddressDto] })
   @IsOptional() @IsArray() @ValidateNested({ each: true }) @Type(() => BpAddressDto)
-  addresses?: BpAddressDto[];
+  addresses?: BpAddressDto[];jiu
 
   @ApiPropertyOptional({ type: [BpBankAccountDto] })
   @IsOptional() @IsArray() @ValidateNested({ each: true }) @Type(() => BpBankAccountDto)
