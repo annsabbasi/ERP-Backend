@@ -69,6 +69,7 @@ export const SETTINGS_DEFAULTS: Record<string, Record<string, unknown>> = {
     manageItemsBy: 'warehouse',
     setGlAccountsBy: 'warehouse',
     allowNegativeStock: false,
+    allowNegativeInventory: false,
     autoAddAllWarehouses: true,
   },
   purchasing: {

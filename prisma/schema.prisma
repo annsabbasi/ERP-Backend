@@ -185,6 +185,29 @@ model Company {
   assetCapitalizations         AssetCapitalization[]
   documentOutputStatuses       DocumentOutputStatus[]
 
+  itemGroups               ItemGroup[]
+  warehouses               Warehouse[]
+  unitsOfMeasure           UnitOfMeasure[]
+  uomGroups                UomGroup[]
+  uomGroupLines            UomGroupLine[]
+  lengthUnits              LengthUnit[]
+  weightUnits              WeightUnit[]
+  manufacturers            Manufacturer[]
+  shippingTypes            ShippingType[]
+  customsGroups            CustomsGroup[]
+  packageTypes             PackageType[]
+  inventoryLocations       InventoryLocation[]
+  inventoryCycles          InventoryCycle[]
+  itemPropertyDefinitions  ItemPropertyDefinition[]
+  bpPropertyDefinitions    BpPropertyDefinition[]
+  itemWarehouses           ItemWarehouse[]
+  itemBarcodes             ItemBarcode[]
+  itemAttachments          ItemAttachment[]
+  alternativeItems         AlternativeItem[]
+  bpCatalogNumbers         BpCatalogNumber[]
+  priceLists               PriceList[]
+  priceListItems           PriceListItem[]
+
   @@map("companies")
 }
 
@@ -210,6 +233,7 @@ model Branch {
   positions        Position[]               @relation("PositionBranch")
   attendanceSheets MonthlyAttendanceSheet[]
   fixedAssets      FixedAsset[]
+  warehouses       Warehouse[]
 
   @@unique([companyId, name])
   @@unique([companyId, id])
@@ -1556,15 +1580,578 @@ model Product {
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
 
-  company        Company         @relation(fields: [companyId], references: [id], onDelete: Cascade)
-  inventoryItem  InventoryItem?
-  orderItems     OrderItem[]
-  arInvoiceLines ARInvoiceLine[]
+  itemCode             String?
+  foreignName          String?
+  itemType             ItemType     @default(ITEM)
+  itemGroupId          String?
+  uomGroupId           String?
+  inventoryUomId       String?
+  purchaseUomId        String?
+  salesUomId           String?
+  isInventoryItem      Boolean      @default(true)
+  isSalesItem          Boolean      @default(true)
+  isPurchaseItem       Boolean      @default(true)
+  status               ItemStatus   @default(ACTIVE)
+  activeFrom           DateTime?
+  activeTo             DateTime?
+  withholdingTaxLiable Boolean      @default(false)
+  noDiscountGroups     Boolean      @default(false)
+  manufacturerId       String?
+  additionalIdentifier String?
+  shippingTypeId       String?
+  manageBy             ItemManageBy @default(NONE)
+  linkedResource       String?
+  standardItemId       String?
+  commodityClass       String?
+
+  preferredVendorId     String?
+  mfrCatalogNo          String?
+  itemsPerPurchaseUnit  Decimal  @default(1) @db.Decimal(19, 6)
+  purchasePackUomId     String?
+  purchaseQtyPerPackage Decimal  @default(1) @db.Decimal(19, 6)
+  purchaseLength        Decimal? @db.Decimal(19, 6)
+  purchaseWidth         Decimal? @db.Decimal(19, 6)
+  purchaseHeight        Decimal? @db.Decimal(19, 6)
+  purchaseLengthUnitId  String?
+  purchaseVolume        Decimal? @db.Decimal(19, 6)
+  purchaseVolumeUnit    String?
+  purchaseWeight        Decimal? @db.Decimal(19, 6)
+  purchaseWeightUnitId  String?
+  purchaseFactor1       Decimal  @default(1) @db.Decimal(19, 6)
+  purchaseFactor2       Decimal  @default(1) @db.Decimal(19, 6)
+  purchaseFactor3       Decimal  @default(1) @db.Decimal(19, 6)
+  purchaseFactor4       Decimal  @default(1) @db.Decimal(19, 6)
+  customsGroupId        String?
+  purchaseTaxCodeId     String?
+
+  salesTaxCodeId     String?
+  itemsPerSalesUnit  Decimal  @default(1) @db.Decimal(19, 6)
+  salesPackUomId     String?
+  salesQtyPerPackage Decimal  @default(1) @db.Decimal(19, 6)
+  salesLength        Decimal? @db.Decimal(19, 6)
+  salesWidth         Decimal? @db.Decimal(19, 6)
+  salesHeight        Decimal? @db.Decimal(19, 6)
+  salesLengthUnitId  String?
+  salesVolume        Decimal? @db.Decimal(19, 6)
+  salesVolumeUnit    String?
+  salesWeight        Decimal? @db.Decimal(19, 6)
+  salesWeightUnitId  String?
+  salesFactor1       Decimal  @default(1) @db.Decimal(19, 6)
+  salesFactor2       Decimal  @default(1) @db.Decimal(19, 6)
+  salesFactor3       Decimal  @default(1) @db.Decimal(19, 6)
+  salesFactor4       Decimal  @default(1) @db.Decimal(19, 6)
+  qrCodeSource       String?
+
+  glMethod                 ItemGlMethod        @default(WAREHOUSE)
+  inventoryAccountId       String?
+  cogsAccountId            String?
+  adjustmentAccountId      String?
+  priceDifferenceAccountId String?
+  inventoryWeight          Decimal?            @db.Decimal(19, 6)
+  manageByWarehouse        Boolean             @default(true)
+  minStock                 Decimal             @default(0) @db.Decimal(19, 6)
+  maxStock                 Decimal             @default(0) @db.Decimal(19, 6)
+  requiredStock            Decimal             @default(0) @db.Decimal(19, 6)
+  valuationMethod          ItemValuationMethod @default(MOVING_AVERAGE)
+  standardCost             Decimal             @default(0) @db.Decimal(19, 4)
+  defaultWarehouseId       String?
+
+  planningMethod    String  @default("NONE")
+  procurementMethod String  @default("BUY")
+  orderInterval     String?
+  orderMultiple     Decimal @default(0) @db.Decimal(19, 6)
+  minOrderQty       Decimal @default(0) @db.Decimal(19, 6)
+  checkingRule      String?
+  leadTimeDays      Int     @default(0)
+  toleranceDays     Int     @default(0)
+
+  isPhantom   Boolean @default(false)
+  issueMethod String  @default("BACKFLUSH")
+
+  properties        Int[]   @default([])
+  remarks           String?
+  fixedAssetClassId String?
+
+  company               Company                @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  itemGroup             ItemGroup?             @relation(fields: [itemGroupId], references: [id], onDelete: Restrict)
+  inventoryItem         InventoryItem?
+  orderItems            OrderItem[]
+  arInvoiceLines        ARInvoiceLine[]
   inventoryTransactions InventoryTransaction[]
+  itemWarehouses        ItemWarehouse[]
+  barcodes              ItemBarcode[]
+  attachments           ItemAttachment[]
+  alternatives          AlternativeItem[]      @relation("AltItemOwner")
+  alternativeOf         AlternativeItem[]      @relation("AltItemTarget")
+  bpCatalogNumbers      BpCatalogNumber[]
+  priceListItems        PriceListItem[]
 
   @@unique([companyId, id])
+  @@unique([companyId, itemCode])
   @@index([companyId])
+  @@index([itemGroupId])
   @@map("products")
+}
+
+enum ItemType {
+  ITEM
+  LABOR
+  TRAVEL
+  FIXED_ASSET
+}
+
+enum ItemStatus {
+  ACTIVE
+  INACTIVE
+  ADVANCED
+}
+
+enum ItemManageBy {
+  NONE
+  SERIAL
+  BATCH
+}
+
+enum ItemGlMethod {
+  ITEM_GROUP
+  WAREHOUSE
+  ITEM_LEVEL
+}
+
+enum ItemValuationMethod {
+  MOVING_AVERAGE
+  STANDARD
+  FIFO
+}
+
+model ItemGroup {
+  id                       String              @id @default(uuid())
+  companyId                String
+  code                     String
+  name                     String
+  defaultValuationMethod   ItemValuationMethod @default(MOVING_AVERAGE)
+  glMethod                 ItemGlMethod        @default(WAREHOUSE)
+  inventoryAccountId       String?
+  cogsAccountId            String?
+  adjustmentAccountId      String?
+  priceDifferenceAccountId String?
+  isActive                 Boolean             @default(true)
+  createdAt                DateTime            @default(now())
+  updatedAt                DateTime            @updatedAt
+
+  company Company   @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  items   Product[]
+
+  @@unique([companyId, code])
+  @@index([companyId])
+  @@map("item_groups")
+}
+
+model Warehouse {
+  id                       String   @id @default(uuid())
+  companyId                String
+  code                     String
+  name                     String
+  street                   String?
+  block                    String?
+  city                     String?
+  zipCode                  String?
+  state                    String?
+  country                  String?
+  isDropShip               Boolean  @default(false)
+  isLocked                 Boolean  @default(false)
+  branchId                 String?
+  inventoryAccountId       String?
+  cogsAccountId            String?
+  adjustmentAccountId      String?
+  priceDifferenceAccountId String?
+  isDefault                Boolean  @default(false)
+  isActive                 Boolean  @default(true)
+  createdAt                DateTime @default(now())
+  updatedAt                DateTime @updatedAt
+
+  company        Company         @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  branch         Branch?         @relation(fields: [branchId], references: [id], onDelete: SetNull)
+  itemWarehouses ItemWarehouse[]
+
+  @@unique([companyId, code])
+  @@index([companyId])
+  @@map("warehouses")
+}
+
+model UnitOfMeasure {
+  id        String   @id @default(uuid())
+  companyId String
+  code      String
+  name      String
+  length    Decimal? @db.Decimal(19, 6)
+  width     Decimal? @db.Decimal(19, 6)
+  height    Decimal? @db.Decimal(19, 6)
+  volume    Decimal? @db.Decimal(19, 6)
+  weight    Decimal? @db.Decimal(19, 6)
+  isActive  Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  @@unique([companyId, code])
+  @@index([companyId])
+  @@map("units_of_measure")
+}
+
+model UomGroup {
+  id        String   @id @default(uuid())
+  companyId String
+  code      String
+  name      String
+  baseUomId String?
+  isActive  Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  company Company        @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  lines   UomGroupLine[]
+
+  @@unique([companyId, code])
+  @@index([companyId])
+  @@map("uom_groups")
+}
+
+model UomGroupLine {
+  id         String   @id @default(uuid())
+  companyId  String
+  uomGroupId String
+  altUomId   String
+  altQty     Decimal  @default(1) @db.Decimal(19, 6)
+  baseQty    Decimal  @default(1) @db.Decimal(19, 6)
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  company  Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  uomGroup UomGroup @relation(fields: [uomGroupId], references: [id], onDelete: Cascade)
+
+  @@unique([uomGroupId, altUomId])
+  @@index([companyId])
+  @@index([altUomId])
+  @@map("uom_group_lines")
+}
+
+model LengthUnit {
+  id        String   @id @default(uuid())
+  companyId String
+  code      String
+  name      String
+  factor    Decimal  @default(1) @db.Decimal(19, 6)
+  isActive  Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  @@unique([companyId, code])
+  @@index([companyId])
+  @@map("length_units")
+}
+
+model WeightUnit {
+  id        String   @id @default(uuid())
+  companyId String
+  code      String
+  name      String
+  factor    Decimal  @default(1) @db.Decimal(19, 6)
+  isActive  Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  @@unique([companyId, code])
+  @@index([companyId])
+  @@map("weight_units")
+}
+
+model Manufacturer {
+  id        String   @id @default(uuid())
+  companyId String
+  code      String
+  name      String
+  isActive  Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  @@unique([companyId, code])
+  @@index([companyId])
+  @@map("manufacturers")
+}
+
+model ShippingType {
+  id        String   @id @default(uuid())
+  companyId String
+  code      String
+  name      String
+  isActive  Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  @@unique([companyId, code])
+  @@index([companyId])
+  @@map("shipping_types")
+}
+
+model CustomsGroup {
+  id        String   @id @default(uuid())
+  companyId String
+  code      String
+  name      String
+  percent   Decimal  @default(0) @db.Decimal(7, 4)
+  isActive  Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  @@unique([companyId, code])
+  @@index([companyId])
+  @@map("customs_groups")
+}
+
+model PackageType {
+  id        String   @id @default(uuid())
+  companyId String
+  code      String
+  name      String
+  isActive  Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  @@unique([companyId, code])
+  @@index([companyId])
+  @@map("package_types")
+}
+
+model InventoryLocation {
+  id        String   @id @default(uuid())
+  companyId String
+  code      String
+  name      String
+  isActive  Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  @@unique([companyId, code])
+  @@index([companyId])
+  @@map("inventory_locations")
+}
+
+model InventoryCycle {
+  id        String   @id @default(uuid())
+  companyId String
+  code      String
+  name      String
+  frequency String   @default("MONTHLY")
+  day       Int?
+  time      String?
+  isActive  Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  @@unique([companyId, code])
+  @@index([companyId])
+  @@map("inventory_cycles")
+}
+
+model ItemPropertyDefinition {
+  id        String   @id @default(uuid())
+  companyId String
+  number    Int
+  name      String
+  isActive  Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  @@unique([companyId, number])
+  @@index([companyId])
+  @@map("item_property_definitions")
+}
+
+model BpPropertyDefinition {
+  id        String   @id @default(uuid())
+  companyId String
+  number    Int
+  name      String
+  isActive  Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  @@unique([companyId, number])
+  @@index([companyId])
+  @@map("bp_property_definitions")
+}
+
+model ItemWarehouse {
+  id                       String   @id @default(uuid())
+  companyId                String
+  itemId                   String
+  warehouseId              String
+  isLocked                 Boolean  @default(false)
+  minStock                 Decimal  @default(0) @db.Decimal(19, 6)
+  maxStock                 Decimal  @default(0) @db.Decimal(19, 6)
+  requiredStock            Decimal  @default(0) @db.Decimal(19, 6)
+  onHand                   Decimal  @default(0) @db.Decimal(19, 6)
+  committed                Decimal  @default(0) @db.Decimal(19, 6)
+  ordered                  Decimal  @default(0) @db.Decimal(19, 6)
+  avgCost                  Decimal  @default(0) @db.Decimal(19, 4)
+  inventoryAccountId       String?
+  cogsAccountId            String?
+  adjustmentAccountId      String?
+  priceDifferenceAccountId String?
+  createdAt                DateTime @default(now())
+  updatedAt                DateTime @updatedAt
+
+  company   Company   @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  item      Product   @relation(fields: [itemId], references: [id], onDelete: Cascade)
+  warehouse Warehouse @relation(fields: [warehouseId], references: [id], onDelete: Restrict)
+
+  @@unique([companyId, itemId, warehouseId])
+  @@index([companyId])
+  @@index([warehouseId])
+  @@map("item_warehouses")
+}
+
+model ItemBarcode {
+  id        String   @id @default(uuid())
+  companyId String
+  itemId    String
+  uomId     String?
+  barcode   String
+  createdAt DateTime @default(now())
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  item    Product @relation(fields: [itemId], references: [id], onDelete: Cascade)
+
+  @@unique([companyId, barcode])
+  @@index([itemId])
+  @@map("item_barcodes")
+}
+
+model ItemAttachment {
+  id           String   @id @default(uuid())
+  companyId    String
+  itemId       String
+  fileName     String
+  storageKey   String
+  mimeType     String?
+  sizeBytes    Int      @default(0)
+  uploadedById String?
+  uploadedAt   DateTime @default(now())
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  item    Product @relation(fields: [itemId], references: [id], onDelete: Cascade)
+
+  @@index([companyId])
+  @@index([itemId])
+  @@map("item_attachments")
+}
+
+model AlternativeItem {
+  id          String   @id @default(uuid())
+  companyId   String
+  itemId      String
+  altItemId   String
+  matchFactor Decimal  @default(100) @db.Decimal(7, 4)
+  remarks     String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  item    Product @relation("AltItemOwner", fields: [itemId], references: [id], onDelete: Cascade)
+  altItem Product @relation("AltItemTarget", fields: [altItemId], references: [id], onDelete: Cascade)
+
+  @@unique([companyId, itemId, altItemId])
+  @@index([itemId])
+  @@index([altItemId])
+  @@map("alternative_items")
+}
+
+model BpCatalogNumber {
+  id          String   @id @default(uuid())
+  companyId   String
+  bpId        String
+  itemId      String
+  catalogNo   String
+  description String?
+  isDefault   Boolean  @default(false)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  item    Product @relation(fields: [itemId], references: [id], onDelete: Cascade)
+
+  @@unique([companyId, bpId, itemId, catalogNo])
+  @@index([companyId, bpId])
+  @@index([itemId])
+  @@map("bp_catalog_numbers")
+}
+
+model PriceList {
+  id              String   @id @default(uuid())
+  companyId       String
+  code            String
+  name            String
+  basePriceListId String?
+  factor          Decimal  @default(1) @db.Decimal(19, 6)
+  roundingMethod  String   @default("NONE")
+  currencyId      String?
+  isGross         Boolean  @default(false)
+  isActive        Boolean  @default(true)
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  company       Company         @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  basePriceList PriceList?      @relation("PriceListBase", fields: [basePriceListId], references: [id], onDelete: Restrict)
+  derivedLists  PriceList[]     @relation("PriceListBase")
+  items         PriceListItem[]
+
+  @@unique([companyId, code])
+  @@index([companyId])
+  @@map("price_lists")
+}
+
+model PriceListItem {
+  id          String   @id @default(uuid())
+  companyId   String
+  priceListId String
+  itemId      String
+  uomId       String?
+  price       Decimal  @default(0) @db.Decimal(19, 4)
+  currencyId  String?
+  isManual    Boolean  @default(false)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  company   Company   @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  priceList PriceList @relation(fields: [priceListId], references: [id], onDelete: Cascade)
+  item      Product   @relation(fields: [itemId], references: [id], onDelete: Cascade)
+
+  @@unique([priceListId, itemId, uomId])
+  @@index([companyId])
+  @@index([itemId])
+  @@map("price_list_items")
 }
 
 // ─── INVENTORY ────────────────────────────────────────────────────────────────
