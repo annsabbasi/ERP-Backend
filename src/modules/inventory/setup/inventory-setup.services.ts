@@ -24,6 +24,7 @@ export abstract class InventorySetupService extends TenantCrudService {
   protected validate?(
     companyId: string,
     dto: Record<string, unknown>,
+    previous?: Record<string, unknown> | null,
   ): Promise<void>;
 
   async findAll(companyId: string, query: ListQuery = {}) {
@@ -47,8 +48,8 @@ export abstract class InventorySetupService extends TenantCrudService {
     dto: Record<string, unknown>,
   ): Promise<Row> {
     const cid = this.requireCompany(companyId);
-    await this.findOne(cid, id);
-    if (this.validate) await this.validate(cid, dto);
+    const previous = await this.findOne(cid, id);
+    if (this.validate) await this.validate(cid, dto, previous);
     return (await super.update(cid, id, dto)) as Row;
   }
 
@@ -94,8 +95,12 @@ export class ItemGroupsService extends InventorySetupService {
     super(prisma);
   }
 
-  protected async validate(companyId: string, dto: Record<string, unknown>) {
-    await assertAccounts(this.prisma, companyId, dto);
+  protected async validate(
+    companyId: string,
+    dto: Record<string, unknown>,
+    previous?: Record<string, unknown> | null,
+  ) {
+    await assertAccounts(this.prisma, companyId, dto, previous);
   }
 
   protected async inUse(companyId: string, id: string) {
@@ -116,8 +121,12 @@ export class WarehousesService extends InventorySetupService {
     super(prisma);
   }
 
-  protected async validate(companyId: string, dto: Record<string, unknown>) {
-    await assertAccounts(this.prisma, companyId, dto);
+  protected async validate(
+    companyId: string,
+    dto: Record<string, unknown>,
+    previous?: Record<string, unknown> | null,
+  ) {
+    await assertAccounts(this.prisma, companyId, dto, previous);
     await assertOwned(
       this.prisma,
       'branch',
@@ -127,21 +136,64 @@ export class WarehousesService extends InventorySetupService {
     );
   }
 
+  private assertDefaultStaysActive(
+    dto: Record<string, unknown>,
+    previous?: Record<string, unknown> | null,
+  ) {
+    if (dto.isActive === false && (dto.isDefault || previous?.isDefault)) {
+      throw new BadRequestException('Set another default warehouse first.');
+    }
+  }
+
   async create(companyId: string, dto: Record<string, unknown>) {
-    const row = await super.create(companyId, dto);
-    if (!dto.isDefault) return row;
-    await this.makeOnlyDefault(companyId, row.id);
-    return (await this.findOne(companyId, row.id)) as Row;
+    const cid = this.requireCompany(companyId);
+    this.assertDefaultStaysActive(dto);
+    await this.validate(cid, dto);
+    try {
+      return (await this.prisma.$transaction(async (tx) => {
+        const row = await tx.warehouse.create({
+          data: {
+            ...(this.beforeWrite(dto) as Prisma.WarehouseUncheckedCreateInput),
+            companyId: cid,
+          },
+          ...this.readArgs(),
+        });
+        if (dto.isDefault) await this.makeOnlyDefault(tx, cid, row.id);
+        return row;
+      })) as unknown as Row;
+    } catch (e) {
+      throw this.translatePrismaError(e, dto);
+    }
   }
 
   async update(companyId: string, id: string, dto: Record<string, unknown>) {
-    const row = await super.update(companyId, id, dto);
-    if (dto.isDefault) await this.makeOnlyDefault(companyId, id);
-    return row;
+    const cid = this.requireCompany(companyId);
+    const previous = await this.findOne(cid, id);
+    this.assertDefaultStaysActive(dto, previous);
+    await this.validate(cid, dto, previous);
+    const data = this.beforeWrite(dto);
+    delete data.companyId;
+    try {
+      return (await this.prisma.$transaction(async (tx) => {
+        const row = await tx.warehouse.update({
+          where: { id },
+          data: data,
+          ...this.readArgs(),
+        });
+        if (dto.isDefault) await this.makeOnlyDefault(tx, cid, id);
+        return row;
+      })) as unknown as Row;
+    } catch (e) {
+      throw this.translatePrismaError(e, dto);
+    }
   }
 
-  private makeOnlyDefault(companyId: string, id: string) {
-    return this.prisma.warehouse.updateMany({
+  private makeOnlyDefault(
+    db: Prisma.TransactionClient,
+    companyId: string,
+    id: string,
+  ) {
+    return db.warehouse.updateMany({
       where: { companyId, isDefault: true, NOT: { id } },
       data: { isDefault: false },
     });
@@ -451,6 +503,9 @@ export class InventoryCyclesService extends InventorySetupService {
   }
 }
 
+const PROPERTIES_FIXED =
+  'Properties are fixed at 64. Rename or deactivate them instead.';
+
 abstract class PropertyDefinitionsService extends InventorySetupService {
   protected abstract readonly defaultPrefix: string;
 
@@ -481,6 +536,34 @@ abstract class PropertyDefinitionsService extends InventorySetupService {
     const cid = this.requireCompany(companyId);
     await this.ensureSeeded(cid);
     return super.findOne(cid, id);
+  }
+
+  create(): Promise<Row> {
+    return Promise.reject(new BadRequestException(PROPERTIES_FIXED));
+  }
+
+  remove(): Promise<{ id: string; message: string }> {
+    return Promise.reject(new BadRequestException(PROPERTIES_FIXED));
+  }
+
+  async update(
+    companyId: string,
+    id: string,
+    dto: Record<string, unknown>,
+  ): Promise<Row> {
+    const cid = this.requireCompany(companyId);
+    const row = (await this.findOne(cid, id)) as { number: number };
+    const { number, ...rest } = dto;
+    if (
+      number !== undefined &&
+      number !== null &&
+      Number(number) !== row.number
+    ) {
+      throw new BadRequestException(
+        'A property number cannot be changed. Rename the property instead.',
+      );
+    }
+    return super.update(cid, id, rest);
   }
 }
 

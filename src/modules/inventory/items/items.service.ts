@@ -12,7 +12,12 @@ import { BpCardType, Prisma, TaxCodeType } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 import { STORAGE_ADAPTER } from '../../documents/storage/storage.module';
 import type { ObjectStorageAdapter } from '../../documents/storage/storage.types';
-import { assertAccounts, assertOwned, toDecimal } from '../inventory-refs';
+import {
+  assertAccounts,
+  assertActive,
+  assertOwned,
+  toDecimal,
+} from '../inventory-refs';
 import { PriceListsService } from '../pricing/price-lists.service';
 import {
   BarcodeRowDto,
@@ -190,7 +195,7 @@ export class ItemsService {
     const rows = await this.prisma.product.findMany({
       where,
       orderBy: { itemCode: 'asc' },
-      take: Math.min(200, Number(query.take) || 50),
+      take: Math.min(200, Math.max(1, Math.trunc(Number(query.take)) || 50)),
       select: {
         id: true,
         itemCode: true,
@@ -363,9 +368,21 @@ export class ItemsService {
     cid: string,
     d: Record<string, unknown>,
     db: PrismaService | Tx,
+    previous?: Record<string, unknown> | null,
   ) {
     const s = (k: string) => d[k] as string | null | undefined;
-    await assertOwned(db, 'itemGroup', cid, s('itemGroupId'), 'Item group');
+    const p = (k: string) =>
+      previous
+        ? ((previous[k] as string | null | undefined) ?? null)
+        : undefined;
+    await assertActive(
+      db,
+      'itemGroup',
+      cid,
+      s('itemGroupId'),
+      'Item group',
+      p('itemGroupId'),
+    );
     await assertOwned(
       db,
       'uomGroup',
@@ -380,28 +397,31 @@ export class ItemsService {
       ['purchasePackUomId', 'Purchasing packaging UoM'],
       ['salesPackUomId', 'Sales packaging UoM'],
     ]) {
-      await assertOwned(db, 'unitOfMeasure', cid, s(k), label);
+      await assertActive(db, 'unitOfMeasure', cid, s(k), label, p(k));
     }
-    await assertOwned(
+    await assertActive(
       db,
       'manufacturer',
       cid,
       s('manufacturerId'),
       'Manufacturer',
+      p('manufacturerId'),
     );
-    await assertOwned(
+    await assertActive(
       db,
       'shippingType',
       cid,
       s('shippingTypeId'),
       'Shipping type',
+      p('shippingTypeId'),
     );
-    await assertOwned(
+    await assertActive(
       db,
       'customsGroup',
       cid,
       s('customsGroupId'),
       'Customs group',
+      p('customsGroupId'),
     );
     await assertOwned(
       db,
@@ -462,14 +482,45 @@ export class ItemsService {
       s('fixedAssetClassId'),
       'Asset class',
     );
-    await assertOwned(
+    await assertActive(
       db,
       'warehouse',
       cid,
       s('defaultWarehouseId'),
       'Default warehouse',
+      p('defaultWarehouseId'),
     );
-    await assertAccounts(db, cid, d);
+    await assertAccounts(db, cid, d, previous);
+  }
+
+  private async validateWarehouseRows(
+    cid: string,
+    rows: ItemWarehouseRowDto[],
+    saved: Record<string, unknown>[] = [],
+  ) {
+    for (const r of rows) {
+      const before = saved.find((c) => c.warehouseId === r.warehouseId);
+      await assertActive(
+        this.prisma,
+        'warehouse',
+        cid,
+        r.warehouseId,
+        'Warehouse',
+        before ? r.warehouseId : undefined,
+      );
+      await assertAccounts(
+        this.prisma,
+        cid,
+        r as unknown as Record<string, unknown>,
+        before ?? null,
+      );
+    }
+  }
+
+  private savedWarehouseRows(cid: string, itemId: string) {
+    return this.prisma.itemWarehouse.findMany({
+      where: { companyId: cid, itemId },
+    }) as unknown as Promise<Record<string, unknown>[]>;
   }
 
   private checkRules(merged: Record<string, any>) {
@@ -566,20 +617,7 @@ export class ItemsService {
       rows = def ? [{ warehouseId: def.id }] : [];
     }
     this.checkWarehouseRows(rows);
-    for (const r of rows) {
-      await assertOwned(
-        this.prisma,
-        'warehouse',
-        cid,
-        r.warehouseId,
-        'Warehouse',
-      );
-      await assertAccounts(
-        this.prisma,
-        cid,
-        r as unknown as Record<string, unknown>,
-      );
-    }
+    await this.validateWarehouseRows(cid, rows);
     const defaultWarehouseId =
       (data.defaultWarehouseId as string | null | undefined) ??
       rows[0]?.warehouseId ??
@@ -704,6 +742,10 @@ export class ItemsService {
     const data = this.splitDto(dto);
     if (data.itemCode === '' || data.itemCode === null)
       throw new BadRequestException('Item No. is required');
+    if ('name' in data && (typeof data.name !== 'string' || !data.name.trim()))
+      throw new BadRequestException('Description is required');
+    if ('itemType' in data && data.itemType === null)
+      throw new BadRequestException('Item Type is required');
     const merged: Record<string, any> = { ...existing, ...data };
     this.checkRules(merged);
 
@@ -733,24 +775,15 @@ export class ItemsService {
         );
       }
     }
-    await this.validateRefs(cid, data, this.prisma);
+    await this.validateRefs(cid, data, this.prisma, existing);
 
     if (dto.warehouses) {
       this.checkWarehouseRows(dto.warehouses);
-      for (const r of dto.warehouses) {
-        await assertOwned(
-          this.prisma,
-          'warehouse',
-          cid,
-          r.warehouseId,
-          'Warehouse',
-        );
-        await assertAccounts(
-          this.prisma,
-          cid,
-          r as unknown as Record<string, unknown>,
-        );
-      }
+      await this.validateWarehouseRows(
+        cid,
+        dto.warehouses,
+        await this.savedWarehouseRows(cid, id),
+      );
     }
 
     try {
@@ -846,20 +879,11 @@ export class ItemsService {
     const cid = this.requireCompany(companyId);
     const item = await this.findItem(cid, id);
     this.checkWarehouseRows(rows);
-    for (const r of rows) {
-      await assertOwned(
-        this.prisma,
-        'warehouse',
-        cid,
-        r.warehouseId,
-        'Warehouse',
-      );
-      await assertAccounts(
-        this.prisma,
-        cid,
-        r as unknown as Record<string, unknown>,
-      );
-    }
+    await this.validateWarehouseRows(
+      cid,
+      rows,
+      await this.savedWarehouseRows(cid, id),
+    );
     if (
       item.defaultWarehouseId &&
       !rows.some((r) => r.warehouseId === item.defaultWarehouseId)
@@ -960,12 +984,14 @@ export class ItemsService {
     await this.prisma.$transaction(async (t) => {
       await t.itemBarcode.deleteMany({ where: { companyId: cid, itemId: id } });
       if (rows.length) {
+        const base = Date.now();
         await t.itemBarcode.createMany({
-          data: rows.map((r) => ({
+          data: rows.map((r, i) => ({
             companyId: cid,
             itemId: id,
             barcode: r.barcode.trim(),
             uomId: r.uomId ?? null,
+            createdAt: new Date(base + i),
           })),
         });
       }

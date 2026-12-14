@@ -5,10 +5,13 @@ import { PriceListsService, roundPrice } from './pricing/price-lists.service';
 import { ItemManagementService } from './management/item-management.service';
 import { InventoryService } from './inventory.service';
 import {
+  BpPropertiesService,
   ItemGroupsService,
+  ItemPropertiesService,
   UomsService,
   WarehousesService,
 } from './setup/inventory-setup.services';
+import { assertAccounts } from './inventory-refs';
 
 const D = (v: number | string) => new Prisma.Decimal(v);
 const CID = 'company-1';
@@ -33,6 +36,11 @@ const MODELS = [
   'taxCode',
   'bpCatalogNumber',
   'alternativeItem',
+  'manufacturer',
+  'shippingType',
+  'customsGroup',
+  'itemPropertyDefinition',
+  'bpPropertyDefinition',
 ];
 const METHODS = [
   'count',
@@ -590,5 +598,316 @@ describe('Stock view', () => {
       ['ITEM', 'A3'],
       ['WAREHOUSE', 'A1'],
     ]);
+  });
+});
+
+const inactiveWhen =
+  (isInactive: (id: string) => boolean) =>
+  ({ where }: { where: Record<string, unknown> }) =>
+    Promise.resolve(where.isActive && isInactive(where.id as string) ? 0 : 1);
+
+describe('Fixed property definitions', () => {
+  const seeded = (prisma: any, model: string) => {
+    prisma[model].count.mockResolvedValue(64);
+    prisma[model].findFirst.mockResolvedValue({
+      id: 'p5',
+      companyId: CID,
+      number: 5,
+      name: 'Items Property 5',
+    });
+  };
+
+  it('refuses to add or delete an item or business partner property', async () => {
+    for (const [Svc, model] of [
+      [ItemPropertiesService, 'itemPropertyDefinition'],
+      [BpPropertiesService, 'bpPropertyDefinition'],
+    ] as const) {
+      const prisma = makePrisma();
+      seeded(prisma, model);
+      const svc = new Svc(prisma);
+      const created = await svc.create().catch((e: unknown) => e);
+      expect(created).toBeInstanceOf(BadRequestException);
+      expect((created as Error).message).toBe(
+        'Properties are fixed at 64. Rename or deactivate them instead.',
+      );
+      await expect(svc.remove()).rejects.toThrow(
+        'Properties are fixed at 64. Rename or deactivate them instead.',
+      );
+      expect(prisma[model].create).not.toHaveBeenCalled();
+      expect(prisma[model].delete).not.toHaveBeenCalled();
+    }
+  });
+
+  it('refuses to change a property number but allows a rename', async () => {
+    const prisma = makePrisma();
+    seeded(prisma, 'itemPropertyDefinition');
+    const svc = new ItemPropertiesService(prisma);
+    await expect(
+      svc.update(CID, 'p5', { number: 9, name: 'Colour' }),
+    ).rejects.toThrow('A property number cannot be changed.');
+    expect(prisma.itemPropertyDefinition.update).not.toHaveBeenCalled();
+    await svc.update(CID, 'p5', { number: 5, name: 'Colour', isActive: false });
+    expect(prisma.itemPropertyDefinition.update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { id: 'p5' },
+        data: { name: 'Colour', isActive: false },
+      }),
+    );
+  });
+});
+
+describe('Inactive and title references', () => {
+  it('refuses an inactive account and a title account', async () => {
+    const prisma = makePrisma();
+    prisma.account.count.mockImplementation(inactiveWhen(() => true));
+    await expect(
+      assertAccounts(prisma, CID, { cogsAccountId: 'acc-1' }),
+    ).rejects.toThrow(
+      'Cost of goods sold account acc-1 is inactive and cannot be selected.',
+    );
+    prisma.account.count.mockImplementation(
+      ({ where }: { where: Record<string, unknown> }) =>
+        Promise.resolve(where.isTitle === false ? 0 : 1),
+    );
+    await expect(
+      assertAccounts(prisma, CID, { inventoryAccountId: 'acc-2' }),
+    ).rejects.toThrow(
+      'Inventory account acc-2 is a title account. Choose a posting account.',
+    );
+  });
+
+  it('keeps an account that is already saved even if it is now inactive', async () => {
+    const prisma = makePrisma();
+    prisma.account.count.mockImplementation(inactiveWhen(() => true));
+    await expect(
+      assertAccounts(
+        prisma,
+        CID,
+        { cogsAccountId: 'acc-1' },
+        { cogsAccountId: 'acc-1' },
+      ),
+    ).resolves.toBeUndefined();
+  });
+
+  it('refuses a new item in an inactive item group', async () => {
+    const prisma = makePrisma();
+    prisma.itemGroup.count.mockImplementation(inactiveWhen(() => true));
+    const svc = makeItems(prisma);
+    await expect(
+      svc.create(CID, {
+        itemCode: 'X1',
+        name: 'X',
+        itemGroupId: 'g-old',
+        warehouses: [],
+      } as any),
+    ).rejects.toThrow('Item group g-old is inactive and cannot be selected.');
+    expect(prisma.product.create).not.toHaveBeenCalled();
+  });
+
+  it('still saves an old item whose saved group, UoM, manufacturer and warehouse are now inactive', async () => {
+    const prisma = makePrisma();
+    prisma.product.findFirst.mockResolvedValue(
+      existingItem({
+        itemGroupId: 'g-old',
+        inventoryUomId: 'u-old',
+        manufacturerId: 'm-old',
+        cogsAccountId: 'acc-old',
+      }),
+    );
+    for (const m of [
+      'itemGroup',
+      'unitOfMeasure',
+      'manufacturer',
+      'warehouse',
+      'account',
+    ])
+      prisma[m].count.mockImplementation(inactiveWhen(() => true));
+    prisma.itemWarehouse.findMany.mockResolvedValue([
+      { warehouseId: 'wh-1', inventoryAccountId: null },
+    ]);
+    const svc = makeItems(prisma);
+    jest.spyOn(svc, 'get').mockResolvedValue({} as any);
+    await svc.update(CID, 'item-1', {
+      name: 'Widget 2',
+      itemGroupId: 'g-old',
+      inventoryUomId: 'u-old',
+      manufacturerId: 'm-old',
+      cogsAccountId: 'acc-old',
+      warehouses: [{ warehouseId: 'wh-1' }],
+    });
+    expect(prisma.product.update).toHaveBeenCalled();
+  });
+
+  it('refuses a changed manufacturer, UoM or shipping type that is inactive', async () => {
+    for (const [model, field, label] of [
+      ['manufacturer', 'manufacturerId', 'Manufacturer'],
+      ['unitOfMeasure', 'salesUomId', 'Sales UoM'],
+      ['shippingType', 'shippingTypeId', 'Shipping type'],
+      ['customsGroup', 'customsGroupId', 'Customs group'],
+    ]) {
+      const prisma = makePrisma();
+      prisma.product.findFirst.mockResolvedValue(
+        existingItem({ [field]: 'old' }),
+      );
+      prisma[model].count.mockImplementation(
+        inactiveWhen((id) => id === 'new'),
+      );
+      const svc = makeItems(prisma);
+      await expect(
+        svc.update(CID, 'item-1', { [field]: 'new' } as any),
+      ).rejects.toThrow(`${label} new is inactive and cannot be selected.`);
+      expect(prisma.product.update).not.toHaveBeenCalled();
+    }
+  });
+
+  it('refuses to add an inactive warehouse row to an item', async () => {
+    const prisma = makePrisma();
+    prisma.product.findFirst.mockResolvedValue(existingItem());
+    prisma.itemWarehouse.findMany.mockResolvedValue([{ warehouseId: 'wh-1' }]);
+    prisma.warehouse.count.mockImplementation(
+      inactiveWhen((id) => id === 'wh-2'),
+    );
+    const svc = makeItems(prisma);
+    await expect(
+      svc.saveWarehouses(CID, 'item-1', [
+        { warehouseId: 'wh-1' },
+        { warehouseId: 'wh-2' },
+      ]),
+    ).rejects.toThrow('Warehouse wh-2 is inactive and cannot be selected.');
+  });
+
+  it('refuses an inactive account on an item group', async () => {
+    const prisma = makePrisma();
+    prisma.account.count.mockImplementation(inactiveWhen(() => true));
+    const svc = new ItemGroupsService(prisma);
+    await expect(
+      svc.create(CID, { code: 'RAW', name: 'Raw', inventoryAccountId: 'a1' }),
+    ).rejects.toThrow(
+      'Inventory account a1 is inactive and cannot be selected.',
+    );
+    expect(prisma.itemGroup.create).not.toHaveBeenCalled();
+  });
+});
+
+describe('Default warehouse', () => {
+  it('refuses to deactivate the default warehouse', async () => {
+    const prisma = makePrisma();
+    prisma.warehouse.findFirst.mockResolvedValue({
+      id: 'w1',
+      code: '01',
+      isDefault: true,
+      isActive: true,
+    });
+    const svc = new WarehousesService(prisma);
+    const err = await svc
+      .update(CID, 'w1', { isActive: false })
+      .catch((e) => e);
+    expect(err).toBeInstanceOf(BadRequestException);
+    expect(err.message).toBe('Set another default warehouse first.');
+    await expect(
+      svc.create(CID, {
+        code: '02',
+        name: 'B',
+        isDefault: true,
+        isActive: false,
+      }),
+    ).rejects.toThrow('Set another default warehouse first.');
+    expect(prisma.warehouse.update).not.toHaveBeenCalled();
+    expect(prisma.warehouse.create).not.toHaveBeenCalled();
+  });
+
+  it('deactivates a warehouse that is not the default', async () => {
+    const prisma = makePrisma();
+    prisma.warehouse.findFirst.mockResolvedValue({
+      id: 'w2',
+      isDefault: false,
+      isActive: true,
+    });
+    const svc = new WarehousesService(prisma);
+    await svc.update(CID, 'w2', { isActive: false });
+    expect(prisma.warehouse.update).toHaveBeenCalledWith(
+      expect.objectContaining({ data: { isActive: false } }),
+    );
+  });
+
+  it('saves the warehouse and clears the old default in one transaction', async () => {
+    const prisma = makePrisma();
+    prisma.warehouse.findFirst.mockResolvedValue({
+      id: 'w2',
+      isDefault: false,
+    });
+    prisma.warehouse.update.mockResolvedValue({ id: 'w2', isDefault: true });
+    const svc = new WarehousesService(prisma);
+    await svc.update(CID, 'w2', { isDefault: true });
+    expect(prisma.$transaction).toHaveBeenCalledTimes(1);
+    expect(prisma.warehouse.updateMany).toHaveBeenCalledWith({
+      where: { companyId: CID, isDefault: true, NOT: { id: 'w2' } },
+      data: { isDefault: false },
+    });
+    prisma.warehouse.create.mockResolvedValue({ id: 'w3' });
+    await svc.create(CID, { code: '03', name: 'C', isDefault: true });
+    expect(prisma.$transaction).toHaveBeenCalledTimes(2);
+    expect(prisma.warehouse.updateMany).toHaveBeenLastCalledWith({
+      where: { companyId: CID, isDefault: true, NOT: { id: 'w3' } },
+      data: { isDefault: false },
+    });
+  });
+});
+
+describe('Item input guards', () => {
+  it('returns a 400 when the description or item type is sent as null', async () => {
+    const prisma = makePrisma();
+    prisma.product.findFirst.mockResolvedValue(existingItem());
+    const svc = makeItems(prisma);
+    const err = await svc
+      .update(CID, 'item-1', { name: null } as any)
+      .catch((e) => e);
+    expect(err).toBeInstanceOf(BadRequestException);
+    expect(err.message).toBe('Description is required');
+    await expect(
+      svc.update(CID, 'item-1', { itemType: null } as any),
+    ).rejects.toThrow('Item Type is required');
+    expect(prisma.product.update).not.toHaveBeenCalled();
+  });
+
+  it('clamps the lookup page size between 1 and 200', async () => {
+    const prisma = makePrisma();
+    prisma.priceList.findFirst.mockResolvedValue({ id: 'pl-1' });
+    const svc = makeItems(prisma);
+    jest
+      .spyOn((svc as any).priceLists, 'effectivePrices')
+      .mockResolvedValue(new Map());
+    for (const [take, expected] of [
+      ['-5', 1],
+      ['0', 50],
+      ['5000', 200],
+      ['abc', 50],
+      ['20', 20],
+    ] as const) {
+      await svc.lookup(CID, { take, priceListId: 'pl-1' });
+      expect(prisma.product.findMany).toHaveBeenLastCalledWith(
+        expect.objectContaining({ take: expected }),
+      );
+    }
+  });
+});
+
+describe('Bar code order', () => {
+  it('saves bar codes in list order so the first one stays the header code', async () => {
+    const prisma = makePrisma();
+    prisma.product.findFirst.mockResolvedValue(existingItem());
+    const svc = makeItems(prisma);
+    await svc.saveBarcodes(CID, 'item-1', [
+      { barcode: 'NEW-1' },
+      { barcode: 'OLD-2', uomId: null },
+    ]);
+    const data = prisma.itemBarcode.createMany.mock.calls[0][0].data;
+    expect(data.map((r: { barcode: string }) => r.barcode)).toEqual([
+      'NEW-1',
+      'OLD-2',
+    ]);
+    expect(data[0].createdAt.getTime()).toBeLessThan(
+      data[1].createdAt.getTime(),
+    );
   });
 });
