@@ -101,6 +101,18 @@ export class ItemsService {
     };
   }
 
+  async serialBatchCounts(
+    companyId: string,
+    itemId: string,
+    db: PrismaService | Tx = this.prisma,
+  ) {
+    const [serials, batches] = await Promise.all([
+      db.itemSerial.count({ where: { companyId, itemId } }),
+      db.itemBatch.count({ where: { companyId, itemId } }),
+    ]);
+    return { serials, batches };
+  }
+
   async stockTotals(
     companyId: string,
     itemId: string,
@@ -760,6 +772,14 @@ export class ItemsService {
         `Inventory Item cannot be cleared: the item has ${totals.onHand.toString()} in stock.`,
       );
     }
+    if (data.manageBy !== undefined && data.manageBy !== existing.manageBy) {
+      const tracked = await this.serialBatchCounts(cid, id);
+      if (tracked.serials || tracked.batches) {
+        throw new BadRequestException(
+          'Manage Item By cannot be changed while the item has serial numbers or batches.',
+        );
+      }
+    }
     if (tx.any) {
       if (data.manageBy !== undefined && data.manageBy !== existing.manageBy) {
         throw new BadRequestException(
@@ -937,6 +957,12 @@ export class ItemsService {
     if (tx.any || !totals.onHand.isZero()) {
       throw new ConflictException(
         `Item ${item.itemCode ?? id} cannot be deleted: it has inventory transactions or document lines. Set its status to Inactive instead.`,
+      );
+    }
+    const tracked = await this.serialBatchCounts(cid, id);
+    if (tracked.serials || tracked.batches) {
+      throw new ConflictException(
+        `Item ${item.itemCode ?? id} cannot be deleted: it has ${tracked.serials} serial number(s) and ${tracked.batches} batch(es). Set its status to Inactive instead.`,
       );
     }
     const attachments = await this.prisma.itemAttachment.findMany({

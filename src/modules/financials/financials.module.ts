@@ -26,7 +26,7 @@ import { AssetCapitalizationsService } from './fixed-assets/asset-capitalization
 import { APBillsController, ARInvoicesController } from './ar-ap/ar-ap.controller';
 import { APBillsService, ARInvoicesService } from './ar-ap/ar-ap.service';
 import { DocumentPrintingController } from './document-printing/document-printing.controller';
-import { DocumentPrintingService } from './document-printing/document-printing.service';
+import { DocumentPrintingModule } from './document-printing/document-printing.module';
 import * as SetupServices from './setup/setup.services';
 import * as SetupControllers from './setup/setup.controllers';
 
@@ -83,7 +83,7 @@ const setupControllers = [
   //
   // The dependency now runs both ways — Administration's Period-End Closing
   // posts through JournalEntriesService — so both sides use forwardRef.
-  imports: [forwardRef(() => AdministrationModule)],
+  imports: [forwardRef(() => AdministrationModule), DocumentPrintingModule],
   controllers: [
     AccountsController,
     CoaDrawersController,
@@ -111,7 +111,6 @@ const setupControllers = [
     AssetCapitalizationsService,
     ARInvoicesService,
     APBillsService,
-    DocumentPrintingService,
     ...setupServices,
   ],
   // Exported so CRM (Customer 360) and future AR/AP modules can reuse the

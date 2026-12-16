@@ -29,6 +29,15 @@ export const PRINTABLE_DOCUMENT_TYPES = [
   'ap_invoice',
   'outgoing_payment',
   'budget_scenario',
+  'goods_receipt',
+  'goods_issue',
+  'inventory_transfer_request',
+  'inventory_transfer',
+  'inventory_counting',
+  'inventory_posting',
+  'inventory_opening_balance',
+  'inventory_revaluation',
+  'pick_list',
 ] as const;
 export type PrintableDocumentType = (typeof PRINTABLE_DOCUMENT_TYPES)[number];
 
@@ -48,7 +57,7 @@ export class DocumentPrintingSearchDto {
   @ApiPropertyOptional() @IsOptional() @IsDateString() postingDateTo?: string;
 
   @ApiPropertyOptional({
-    description: 'Numbering series id (journal entries only)',
+    description: 'Numbering series id, for types that use a numbering series',
   })
   @IsOptional()
   @IsUUID()

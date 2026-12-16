@@ -20,47 +20,19 @@ import {
   PrintableDocumentType,
   PropertyMode,
 } from './document-printing.dto';
+import {
+  DOCUMENT_TYPE_DEFS,
+  InventoryDocumentType,
+  PrintCandidate,
+  PrintableDocument,
+  PrintingModule,
+  buildInventoryPrintable,
+  inventoryDocumentPrinting,
+} from './document-type-registry';
 
-interface TypeDef {
-  label: string;
-  /** Viewing the document is what printing it needs. */
-  permission: string;
-  /** Which partners the document carries; journal entries can carry either. */
-  side: BpCardType | 'ANY';
-}
-
-export const DOCUMENT_TYPE_DEFS: Record<PrintableDocumentType, TypeDef> = {
-  journal_entry: {
-    label: 'Journal Entry',
-    permission: 'financials.journal.view',
-    side: 'ANY',
-  },
-  ar_invoice: {
-    label: 'A/R Invoice',
-    permission: 'financials.ar.view',
-    side: 'CUSTOMER',
-  },
-  incoming_payment: {
-    label: 'Incoming Payment',
-    permission: 'financials.ar.view',
-    side: 'CUSTOMER',
-  },
-  ap_invoice: {
-    label: 'A/P Invoice',
-    permission: 'financials.ap.view',
-    side: 'VENDOR',
-  },
-  outgoing_payment: {
-    label: 'Outgoing Payment',
-    permission: 'financials.ap.view',
-    side: 'VENDOR',
-  },
-  budget_scenario: {
-    label: 'Budget Scenario',
-    permission: 'financials.budget.view',
-    side: 'ANY',
-  },
-};
+export { DOCUMENT_TYPE_DEFS };
+export type { PrintableDocument };
+type Candidate = PrintCandidate;
 
 /** More than this and the window is asked to narrow the selection. */
 const MAX_RESULTS = 1000;
@@ -92,48 +64,6 @@ export interface PrintListRow {
   lastEmailedAt: Date | null;
 }
 
-/** Everything the window needs to lay one document out on paper. */
-export interface PrintableDocument {
-  id: string;
-  documentType: PrintableDocumentType;
-  title: string;
-  number: string;
-  postingDate: Date;
-  dueDate: Date | null;
-  reference: string | null;
-  remarks: string | null;
-  currency: string;
-  status: string;
-  isDraft: boolean;
-  isCancelled: boolean;
-  printCount: number;
-  partner: {
-    code: string;
-    name: string;
-    email: string | null;
-    phone: string | null;
-    taxId: string | null;
-    address: string | null;
-  } | null;
-  /** Column headers, then one string per column per line. */
-  columns: string[];
-  lines: string[][];
-  totals: { label: string; value: string }[];
-}
-
-/** A document row as loaded, before it is shaped for the list. */
-interface Candidate {
-  id: string;
-  number: string;
-  postingDate: Date;
-  bpCode: string | null;
-  bpName: string | null;
-  total: Prisma.Decimal;
-  currency: string;
-  status: string;
-  isCancelled: boolean;
-}
-
 /**
  * Financials → Document Printing.
  *
@@ -155,18 +85,42 @@ export class DocumentPrintingService {
 
   // ── Lookups ────────────────────────────────────────────────────────────────
 
-  async lookups(user: AuthedUser) {
+  async lookups(user: AuthedUser, module: PrintingModule = 'financials') {
     const companyId = this.company(user);
+    const keys = (
+      Object.keys(DOCUMENT_TYPE_DEFS) as PrintableDocumentType[]
+    ).filter((k) => DOCUMENT_TYPE_DEFS[k].module === module);
+    const seriesDocTypes = [
+      ...new Set(
+        keys
+          .map((k) => DOCUMENT_TYPE_DEFS[k].seriesDocType)
+          .filter((t): t is string => !!t),
+      ),
+    ];
     const [company, series, groups, prefsRow] = await Promise.all([
       this.prisma.company.findUnique({
         where: { id: companyId },
         select: { name: true },
       }),
-      this.prisma.numberingSeries.findMany({
-        where: { companyId, documentType: 'journal_entry' },
-        select: { id: true, name: true, isDefault: true },
-        orderBy: { name: 'asc' },
-      }),
+      seriesDocTypes.length
+        ? this.prisma.numberingSeries.findMany({
+            where: { companyId, documentType: { in: seriesDocTypes } },
+            select: {
+              id: true,
+              name: true,
+              isDefault: true,
+              documentType: true,
+            },
+            orderBy: { name: 'asc' },
+          })
+        : Promise.resolve(
+            [] as {
+              id: string;
+              name: string;
+              isDefault: boolean;
+              documentType: string;
+            }[],
+          ),
       this.prisma.businessPartnerGroup.findMany({
         where: { companyId, isActive: true },
         select: { id: true, code: true, name: true, type: true },
@@ -179,14 +133,36 @@ export class DocumentPrintingService {
 
     return {
       companyName: company?.name ?? '',
-      documentTypes: (
-        Object.keys(DOCUMENT_TYPE_DEFS) as PrintableDocumentType[]
-      ).map((key) => ({
-        key,
-        label: DOCUMENT_TYPE_DEFS[key].label,
-        allowed: this.holds(user, DOCUMENT_TYPE_DEFS[key].permission),
-      })),
-      series,
+      module,
+      documentTypes: keys.map((key) => {
+        const def = DOCUMENT_TYPE_DEFS[key];
+        return {
+          key,
+          label: def.label,
+          allowed: this.holds(user, def.permission),
+          available: def.available,
+          partner: def.partner,
+          hasAccount: def.hasAccount,
+          seriesDocType: def.seriesDocType,
+        };
+      }),
+      seriesByType: Object.fromEntries(
+        keys
+          .filter((k) => DOCUMENT_TYPE_DEFS[k].seriesDocType)
+          .map((k) => [
+            k,
+            series
+              .filter(
+                (s) => s.documentType === DOCUMENT_TYPE_DEFS[k].seriesDocType,
+              )
+              .map(({ id, name, isDefault }) => ({ id, name, isDefault })),
+          ]),
+      ) as Partial<
+        Record<
+          PrintableDocumentType,
+          { id: string; name: string; isDefault: boolean }[]
+        >
+      >,
       customerGroups: groups.filter((g) => g.type === BpCardType.CUSTOMER),
       vendorGroups: groups.filter((g) => g.type === BpCardType.VENDOR),
       printPreferences: this.mergePreferences(prefsRow),
@@ -196,10 +172,15 @@ export class DocumentPrintingService {
 
   // ── Search ─────────────────────────────────────────────────────────────────
 
-  async search(user: AuthedUser, dto: DocumentPrintingSearchDto) {
+  async search(
+    user: AuthedUser,
+    dto: DocumentPrintingSearchDto,
+    module: PrintingModule = 'financials',
+  ) {
     const companyId = this.company(user);
-    this.authorize(user, dto.documentType);
+    this.authorize(user, dto.documentType, module);
     this.validateRanges(dto);
+    await this.validateSeries(companyId, dto);
 
     const bpIds = await this.partnerFilter(companyId, dto);
     // A BP filter that matches no partner matches no document either.
@@ -272,9 +253,10 @@ export class DocumentPrintingService {
     user: AuthedUser,
     documentType: PrintableDocumentType,
     ids: string[],
+    module: PrintingModule = 'financials',
   ) {
     const companyId = this.company(user);
-    this.authorize(user, documentType);
+    this.authorize(user, documentType, module);
     const docs = await this.loadPrintable(companyId, documentType, unique(ids));
     if (docs.length !== unique(ids).length) {
       throw new NotFoundException(
@@ -299,9 +281,10 @@ export class DocumentPrintingService {
     documentType: PrintableDocumentType,
     ids: string[],
     output: OutputKind,
+    module: PrintingModule = 'financials',
   ) {
     const companyId = this.company(user);
-    this.authorize(user, documentType);
+    this.authorize(user, documentType, module);
     const wanted = unique(ids);
     const found = await this.existingIds(companyId, documentType, wanted);
     if (found.length !== wanted.length) {
@@ -314,9 +297,13 @@ export class DocumentPrintingService {
     return { documentType, output, marked: found.length };
   }
 
-  async email(user: AuthedUser, dto: EmailDocumentsDto) {
+  async email(
+    user: AuthedUser,
+    dto: EmailDocumentsDto,
+    module: PrintingModule = 'financials',
+  ) {
     const companyId = this.company(user);
-    this.authorize(user, dto.documentType);
+    this.authorize(user, dto.documentType, module);
     if (!this.config.get<string>('notifications.smtp.host')) {
       throw new ServiceUnavailableException(
         'E-mail is not configured on the server (SMTP_HOST is empty)',
@@ -420,10 +407,22 @@ export class DocumentPrintingService {
   }
 
   /** The route only needs the module; each type needs its own view right. */
-  private authorize(user: AuthedUser, type: PrintableDocumentType) {
-    const key = DOCUMENT_TYPE_DEFS[type].permission;
-    if (!this.holds(user, key))
-      throw new ForbiddenException(`Missing permission: ${key}`);
+  private authorize(
+    user: AuthedUser,
+    type: PrintableDocumentType,
+    module: PrintingModule,
+  ) {
+    const def = DOCUMENT_TYPE_DEFS[type];
+    if (def.module !== module) {
+      throw new BadRequestException(
+        `${def.label} is not a ${module} document and cannot be printed here`,
+      );
+    }
+    if (!def.available) {
+      throw new BadRequestException(`${def.label} is not available yet`);
+    }
+    if (!this.holds(user, def.permission))
+      throw new ForbiddenException(`Missing permission: ${def.permission}`);
   }
 
   private validateRanges(dto: DocumentPrintingSearchDto) {
@@ -446,9 +445,48 @@ export class DocumentPrintingService {
       dto.internalNumberFrom > dto.internalNumberTo
     )
       bad('Internal Number');
-    if (dto.seriesId && dto.documentType !== 'journal_entry') {
+    const def = DOCUMENT_TYPE_DEFS[dto.documentType];
+    if (dto.seriesId && !def.seriesDocType) {
       throw new BadRequestException(
-        'Series can only be chosen for journal entries',
+        `Series cannot be chosen for ${def.label}`,
+      );
+    }
+    const usesPartner =
+      !!dto.bpCodeFrom ||
+      !!dto.bpCodeTo ||
+      !!dto.customerGroupId ||
+      !!dto.vendorGroupId ||
+      (!!dto.properties?.length &&
+        !!dto.propertiesMode &&
+        dto.propertiesMode !== 'ignore');
+    if (def.partner === 'NONE' && usesPartner) {
+      throw new BadRequestException(
+        `${def.label} carries no business partner: BP Code, groups and BP properties cannot be used`,
+      );
+    }
+    if (!def.hasAccount && (dto.accountFrom || dto.accountTo)) {
+      throw new BadRequestException(
+        `${def.label} cannot be filtered by G/L account`,
+      );
+    }
+  }
+
+  private async validateSeries(
+    companyId: string,
+    dto: DocumentPrintingSearchDto,
+  ) {
+    if (!dto.seriesId) return;
+    const def = DOCUMENT_TYPE_DEFS[dto.documentType];
+    const n = await this.prisma.numberingSeries.count({
+      where: {
+        id: dto.seriesId,
+        companyId,
+        documentType: def.seriesDocType ?? undefined,
+      },
+    });
+    if (!n) {
+      throw new BadRequestException(
+        `The chosen series does not belong to ${def.label} in this company`,
       );
     }
   }
@@ -469,7 +507,8 @@ export class DocumentPrintingService {
     companyId: string,
     dto: DocumentPrintingSearchDto,
   ): Promise<string[] | null> {
-    const side = DOCUMENT_TYPE_DEFS[dto.documentType].side;
+    const side = DOCUMENT_TYPE_DEFS[dto.documentType].partner;
+    if (side === 'NONE') return null;
     const customerGroupId =
       side === BpCardType.VENDOR ? undefined : dto.customerGroupId;
     const vendorGroupId =
@@ -762,7 +801,34 @@ export class DocumentPrintingService {
           isCancelled: r.journalEntry?.status === 'REVERSED',
         }));
       }
+
+      case 'goods_receipt':
+      case 'goods_issue':
+      case 'inventory_transfer_request':
+      case 'inventory_transfer':
+      case 'inventory_counting':
+      case 'inventory_posting':
+      case 'inventory_opening_balance':
+      case 'inventory_revaluation':
+      case 'pick_list':
+        return this.inventoryPrinting(dto.documentType).loadCandidates(
+          { prisma: this.prisma, companyId },
+          { dto, bpIds, postingDate: date, take },
+        );
+
+      default:
+        return unhandledType(dto.documentType);
     }
+  }
+
+  private inventoryPrinting(type: InventoryDocumentType) {
+    const printing = inventoryDocumentPrinting(type);
+    if (!printing) {
+      throw new BadRequestException(
+        `${DOCUMENT_TYPE_DEFS[type].label} is not available yet`,
+      );
+    }
+    return printing;
   }
 
   private async existingIds(
@@ -809,6 +875,21 @@ export class DocumentPrintingService {
         return (await this.prisma.aPPayment.findMany({ where, select })).map(
           (r) => r.id,
         );
+      case 'goods_receipt':
+      case 'goods_issue':
+      case 'inventory_transfer_request':
+      case 'inventory_transfer':
+      case 'inventory_counting':
+      case 'inventory_posting':
+      case 'inventory_opening_balance':
+      case 'inventory_revaluation':
+      case 'pick_list':
+        return this.inventoryPrinting(type).existingIds(
+          { prisma: this.prisma, companyId },
+          ids,
+        );
+      default:
+        return unhandledType(type);
     }
   }
 
@@ -887,7 +968,7 @@ export class DocumentPrintingService {
       action: output === 'print' ? 'document.printed' : 'document.emailed',
       refType: documentType,
       refId: ids.length === 1 ? ids[0] : undefined,
-      module: 'financials',
+      module: DOCUMENT_TYPE_DEFS[documentType].module,
       details: { documentType, output, count: ids.length, documentIds: ids },
     });
   }
@@ -1232,6 +1313,25 @@ export class DocumentPrintingService {
           }),
         );
       }
+
+      case 'goods_receipt':
+      case 'goods_issue':
+      case 'inventory_transfer_request':
+      case 'inventory_transfer':
+      case 'inventory_counting':
+      case 'inventory_posting':
+      case 'inventory_opening_balance':
+      case 'inventory_revaluation':
+      case 'pick_list': {
+        const sources = await this.inventoryPrinting(type).loadPrintable(
+          { prisma: this.prisma, companyId },
+          ids,
+        );
+        return sources.map((src) => buildInventoryPrintable(type, src));
+      }
+
+      default:
+        return unhandledType(type);
     }
   }
 
@@ -1253,6 +1353,10 @@ export class DocumentPrintingService {
 }
 
 // ── helpers ──────────────────────────────────────────────────────────────────
+
+function unhandledType(type: never): never {
+  throw new BadRequestException(`Unknown document type ${String(type)}`);
+}
 
 function unique(ids: string[]): string[] {
   return [...new Set(ids)];

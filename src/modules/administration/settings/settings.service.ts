@@ -71,6 +71,7 @@ export const SETTINGS_DEFAULTS: Record<string, Record<string, unknown>> = {
     allowNegativeStock: false,
     allowNegativeInventory: false,
     autoAddAllWarehouses: true,
+    printBpCatalogNo: false,
   },
   purchasing: {
     defaultPurchasingWarehouse: null,

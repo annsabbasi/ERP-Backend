@@ -18,11 +18,16 @@ import { ModuleAccessGuard } from '../../../common/guards/module-access.guard';
 import { PermissionsGuard } from '../../../common/guards/permissions.guard';
 import {
   ChangeValuationMethodDto,
+  CatalogSettingsDto,
   GlobalUpdateBpCatalogDto,
   SaveAlternativeItemsDto,
   SaveBpCatalogDto,
 } from './item-management.dto';
 import { ItemManagementService } from './item-management.service';
+import { SettingsService } from '../../administration/settings/settings.service';
+
+export const INVENTORY_SETTINGS_GROUP = 'inventory';
+export const PRINT_BP_CATALOG_KEY = 'printBpCatalogNo';
 
 @ApiTags('Inventory — Item Management')
 @ApiBearerAuth()
@@ -30,7 +35,39 @@ import { ItemManagementService } from './item-management.service';
 @RequireModule('inventory')
 @Controller('inventory')
 export class ItemManagementController {
-  constructor(private readonly service: ItemManagementService) {}
+  constructor(
+    private readonly service: ItemManagementService,
+    private readonly settings: SettingsService,
+  ) {}
+
+  @RequirePermission('inventory.view')
+  @Get('bp-catalog-numbers/settings')
+  async catalogSettings(@CurrentUser() user: AuthedUser) {
+    const value = await this.settings.get<boolean>(
+      user.companyId as string,
+      INVENTORY_SETTINGS_GROUP,
+      PRINT_BP_CATALOG_KEY,
+      false,
+    );
+    return { [PRINT_BP_CATALOG_KEY]: value === true };
+  }
+
+  @RequirePermission('inventory.update')
+  @Put('bp-catalog-numbers/settings')
+  async saveCatalogSettings(
+    @CurrentUser() user: AuthedUser,
+    @Body() dto: CatalogSettingsDto,
+  ) {
+    const saved = await this.settings.upsertGroup(
+      user.companyId as string,
+      user.sub,
+      {
+        group: INVENTORY_SETTINGS_GROUP,
+        values: { [PRINT_BP_CATALOG_KEY]: dto.printBpCatalogNo },
+      },
+    );
+    return { [PRINT_BP_CATALOG_KEY]: saved[PRINT_BP_CATALOG_KEY] === true };
+  }
 
   @RequirePermission('inventory.view')
   @Get('alternative-items/:itemId')

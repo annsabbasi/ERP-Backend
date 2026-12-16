@@ -207,6 +207,10 @@ model Company {
   bpCatalogNumbers         BpCatalogNumber[]
   priceLists               PriceList[]
   priceListItems           PriceListItem[]
+  itemSerials              ItemSerial[]
+  itemBatches              ItemBatch[]
+  itemBatchQuantities      ItemBatchQuantity[]
+  serialBatchAllocations   SerialBatchAllocation[]
 
   @@map("companies")
 }
@@ -1685,6 +1689,9 @@ model Product {
   alternativeOf         AlternativeItem[]      @relation("AltItemTarget")
   bpCatalogNumbers      BpCatalogNumber[]
   priceListItems        PriceListItem[]
+  serials               ItemSerial[]
+  batches               ItemBatch[]
+  serialBatchAllocations SerialBatchAllocation[]
 
   @@unique([companyId, id])
   @@unique([companyId, itemCode])
@@ -1773,6 +1780,9 @@ model Warehouse {
   company        Company         @relation(fields: [companyId], references: [id], onDelete: Cascade)
   branch         Branch?         @relation(fields: [branchId], references: [id], onDelete: SetNull)
   itemWarehouses ItemWarehouse[]
+  serials                ItemSerial[]
+  batchQuantities        ItemBatchQuantity[]
+  serialBatchAllocations SerialBatchAllocation[]
 
   @@unique([companyId, code])
   @@index([companyId])
@@ -2106,6 +2116,126 @@ model BpCatalogNumber {
   @@index([companyId, bpId])
   @@index([itemId])
   @@map("bp_catalog_numbers")
+}
+
+enum SerialBatchStatus {
+  RELEASED
+  NOT_ACCESSIBLE
+  LOCKED
+}
+
+enum SerialBatchDirection {
+  IN
+  OUT
+}
+
+model ItemSerial {
+  id                String            @id @default(uuid())
+  companyId         String
+  itemId            String
+  systemNo          Int
+  serialNo          String
+  mfrSerialNo       String?
+  lotNo             String?
+  warehouseId       String?
+  inStock           Boolean           @default(false)
+  status            SerialBatchStatus @default(RELEASED)
+  admissionDate     DateTime?
+  manufacturingDate DateTime?
+  expirationDate    DateTime?
+  mfrWarrantyStart  DateTime?
+  mfrWarrantyEnd    DateTime?
+  location          String?
+  details           String?
+  createdAt         DateTime          @default(now())
+  updatedAt         DateTime          @updatedAt
+
+  company     Company                 @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  item        Product                 @relation(fields: [itemId], references: [id], onDelete: NoAction)
+  warehouse   Warehouse?              @relation(fields: [warehouseId], references: [id], onDelete: NoAction)
+  allocations SerialBatchAllocation[]
+
+  @@unique([companyId, itemId, serialNo])
+  @@unique([companyId, itemId, systemNo])
+  @@index([companyId])
+  @@index([itemId])
+  @@index([warehouseId])
+  @@map("item_serials")
+}
+
+model ItemBatch {
+  id                String            @id @default(uuid())
+  companyId         String
+  itemId            String
+  systemNo          Int
+  batchNo           String
+  attribute1        String?
+  attribute2        String?
+  status            SerialBatchStatus @default(RELEASED)
+  admissionDate     DateTime?
+  manufacturingDate DateTime?
+  expirationDate    DateTime?
+  details           String?
+  createdAt         DateTime          @default(now())
+  updatedAt         DateTime          @updatedAt
+
+  company     Company                 @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  item        Product                 @relation(fields: [itemId], references: [id], onDelete: NoAction)
+  quantities  ItemBatchQuantity[]
+  allocations SerialBatchAllocation[]
+
+  @@unique([companyId, itemId, batchNo])
+  @@unique([companyId, itemId, systemNo])
+  @@index([companyId])
+  @@index([itemId])
+  @@map("item_batches")
+}
+
+model ItemBatchQuantity {
+  id          String   @id @default(uuid())
+  companyId   String
+  batchId     String
+  warehouseId String
+  quantity    Decimal  @default(0) @db.Decimal(19, 6)
+  committed   Decimal  @default(0) @db.Decimal(19, 6)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  company   Company   @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  batch     ItemBatch @relation(fields: [batchId], references: [id], onDelete: Cascade)
+  warehouse Warehouse @relation(fields: [warehouseId], references: [id], onDelete: NoAction)
+
+  @@unique([batchId, warehouseId])
+  @@index([companyId])
+  @@index([warehouseId])
+  @@map("item_batch_quantities")
+}
+
+model SerialBatchAllocation {
+  id             String               @id @default(uuid())
+  companyId      String
+  documentType   String
+  documentId     String
+  documentLineId String
+  itemId         String
+  warehouseId    String
+  serialId       String?
+  batchId        String?
+  quantity       Decimal              @db.Decimal(19, 6)
+  direction      SerialBatchDirection
+  createdAt      DateTime             @default(now())
+
+  company   Company     @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  item      Product     @relation(fields: [itemId], references: [id], onDelete: NoAction)
+  warehouse Warehouse   @relation(fields: [warehouseId], references: [id], onDelete: NoAction)
+  serial    ItemSerial? @relation(fields: [serialId], references: [id], onDelete: NoAction)
+  batch     ItemBatch?  @relation(fields: [batchId], references: [id], onDelete: NoAction)
+
+  @@index([companyId, documentType, documentId])
+  @@index([itemId])
+  @@index([serialId])
+  @@index([batchId])
+  @@map("serial_batch_allocations")
 }
 
 model PriceList {

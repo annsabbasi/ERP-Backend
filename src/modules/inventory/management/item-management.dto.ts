@@ -3,6 +3,7 @@ import {
   ArrayMaxSize,
   ArrayMinSize,
   IsArray,
+  IsBoolean,
   IsEnum,
   IsIn,
   IsNotEmpty,
@@ -68,6 +69,10 @@ export class GlobalUpdateBpCatalogDto {
   @IsNumber({}, { each: true })
   itemProperties?: number[];
   @IsIn(['all', 'existing', 'none']) replace!: 'all' | 'existing' | 'none';
+}
+
+export class CatalogSettingsDto {
+  @IsBoolean() printBpCatalogNo!: boolean;
 }
 
 export class ChangeValuationMethodDto {

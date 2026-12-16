@@ -1,5 +1,6 @@
 import {
   BadRequestException,
+  ConflictException,
   ForbiddenException,
   Injectable,
   NotFoundException,
@@ -85,6 +86,14 @@ export class ItemManagementService {
   ) {
     const cid = this.requireCompany(companyId);
     await this.item(cid, itemId);
+    const previous = new Set(
+      (
+        await this.prisma.alternativeItem.findMany({
+          where: { companyId: cid, itemId },
+          select: { altItemId: true },
+        })
+      ).map((r) => r.altItemId),
+    );
     const seen = new Set<string>();
     for (const r of rows) {
       if (r.altItemId === itemId)
@@ -104,6 +113,10 @@ export class ItemManagementService {
         'Alternative item',
       );
     }
+    const added = rows
+      .map((r) => r.altItemId)
+      .filter((id) => !previous.has(id));
+    if (added.length) await this.assertItemsActive(cid, [itemId, ...added]);
     await this.prisma.$transaction(async (tx) => {
       await tx.alternativeItem.deleteMany({
         where: { companyId: cid, itemId },
@@ -121,6 +134,79 @@ export class ItemManagementService {
       }
     });
     return this.getAlternatives(cid, itemId);
+  }
+
+  private async assertItemsActive(cid: string, ids: string[]) {
+    if (!ids.length) return;
+    const inactive = await this.prisma.product.findMany({
+      where: { companyId: cid, id: { in: [...new Set(ids)] }, status: 'INACTIVE' },
+      select: { itemCode: true, name: true },
+    });
+    if (inactive.length) {
+      throw new BadRequestException(
+        `Item ${inactive.map((i) => i.itemCode ?? i.name).join(', ')} is inactive and cannot be selected.`,
+      );
+    }
+  }
+
+  private async assertBpsActive(cid: string, ids: string[]) {
+    if (!ids.length) return;
+    const inactive = await this.prisma.businessPartner.findMany({
+      where: { companyId: cid, id: { in: [...new Set(ids)] }, isActive: false },
+      select: { cardCode: true },
+    });
+    if (inactive.length) {
+      throw new BadRequestException(
+        `Business partner ${inactive.map((b) => b.cardCode).join(', ')} is inactive and cannot be selected.`,
+      );
+    }
+  }
+
+  private async assertCatalogUnique(
+    cid: string,
+    rows: { bpId: string; itemId: string; catalogNo: string }[],
+    replacedFor: (bpId: string, itemId: string) => boolean,
+  ) {
+    const bpIds = [...new Set(rows.map((r) => r.bpId))];
+    if (!bpIds.length) return;
+    const others = await this.prisma.bpCatalogNumber.findMany({
+      where: { companyId: cid, bpId: { in: bpIds } },
+      select: { bpId: true, itemId: true, catalogNo: true },
+    });
+    const finalRows = [
+      ...others.filter((o) => !replacedFor(o.bpId, o.itemId)),
+      ...rows,
+    ];
+    const owner = new Map<string, string>();
+    const clash: { bpId: string; catalogNo: string; items: string[] }[] = [];
+    for (const r of finalRows) {
+      const k = `${r.bpId}|${r.catalogNo.trim().toLowerCase()}`;
+      const first = owner.get(k);
+      if (first === undefined) owner.set(k, r.itemId);
+      else if (first !== r.itemId) {
+        clash.push({ bpId: r.bpId, catalogNo: r.catalogNo, items: [first, r.itemId] });
+        break;
+      }
+    }
+    if (!clash.length) return;
+    const c = clash[0];
+    const [bp, items] = await Promise.all([
+      this.prisma.businessPartner.findFirst({
+        where: { companyId: cid, id: c.bpId },
+        select: { cardCode: true },
+      }),
+      this.prisma.product.findMany({
+        where: { companyId: cid, id: { in: c.items } },
+        select: { id: true, itemCode: true, name: true },
+      }),
+    ]);
+    const name = (id: string) => {
+      const it = items.find((i) => i.id === id);
+      return it ? (it.itemCode ?? it.name) : id;
+    };
+    throw new ConflictException(
+      `Catalog number ${c.catalogNo} is used twice for business partner ${bp?.cardCode ?? c.bpId}: on item ${name(c.items[0])} and on item ${name(c.items[1])}. A catalog number must point to one item per business partner.`,
+    );
   }
 
   private async decorateCatalog(
@@ -203,28 +289,60 @@ export class ItemManagementService {
       ...(scope.bpId ? { bpId: scope.bpId } : {}),
       ...(scope.itemId ? { itemId: scope.itemId } : {}),
     };
-    await this.prisma.$transaction(async (tx) => {
-      const existing = await tx.bpCatalogNumber.findMany({ where });
-      const defaults = new Set(
-        existing
-          .filter((e) => e.isDefault)
-          .map((e) => `${e.bpId}|${e.itemId}|${e.catalogNo}`),
+    const existing = await this.prisma.bpCatalogNumber.findMany({ where });
+    const keyOf = (r: { bpId: string; itemId: string; catalogNo: string }) =>
+      `${r.bpId}|${r.itemId}|${r.catalogNo.trim()}`;
+    const before = new Map(existing.map((e) => [keyOf(e), e]));
+    const changed = rows.filter((r) => !before.has(keyOf(r)));
+    await this.assertItemsActive(
+      cid,
+      changed.map((r) => r.itemId),
+    );
+    await this.assertBpsActive(
+      cid,
+      changed.map((r) => r.bpId),
+    );
+    await this.assertCatalogUnique(
+      cid,
+      rows.map((r) => ({
+        bpId: r.bpId,
+        itemId: r.itemId,
+        catalogNo: r.catalogNo.trim(),
+      })),
+      (bpId, itemId) =>
+        (!scope.bpId || bpId === scope.bpId) &&
+        (!scope.itemId || itemId === scope.itemId),
+    );
+
+    const stamp = Date.now();
+    const data = rows.map((r, i) => {
+      const prev = before.get(keyOf(r));
+      return {
+        companyId: cid,
+        bpId: r.bpId,
+        itemId: r.itemId,
+        catalogNo: r.catalogNo.trim(),
+        description: r.description ?? null,
+        isDefault: prev?.isDefault ?? false,
+        createdAt: prev?.createdAt ?? new Date(stamp + i),
+      };
+    });
+    const pairs = new Map<string, typeof data>();
+    for (const d of data) {
+      const k = `${d.bpId}|${d.itemId}`;
+      pairs.set(k, [...(pairs.get(k) ?? []), d]);
+    }
+    for (const group of pairs.values()) {
+      const ordered = [...group].sort(
+        (a, b) => a.createdAt.getTime() - b.createdAt.getTime(),
       );
+      const keep = ordered.find((d) => d.isDefault) ?? ordered[0];
+      for (const d of group) d.isDefault = d === keep;
+    }
+
+    await this.prisma.$transaction(async (tx) => {
       await tx.bpCatalogNumber.deleteMany({ where });
-      if (rows.length) {
-        await tx.bpCatalogNumber.createMany({
-          data: rows.map((r) => ({
-            companyId: cid,
-            bpId: r.bpId,
-            itemId: r.itemId,
-            catalogNo: r.catalogNo.trim(),
-            description: r.description ?? null,
-            isDefault: defaults.has(
-              `${r.bpId}|${r.itemId}|${r.catalogNo.trim()}`,
-            ),
-          })),
-        });
-      }
+      if (data.length) await tx.bpCatalogNumber.createMany({ data });
     });
     return this.listCatalog(cid, scope);
   }
@@ -258,10 +376,18 @@ export class ItemManagementService {
         'Choose the business partner whose catalog numbers are copied.',
       );
 
-    const sourceRows = await this.prisma.bpCatalogNumber.findMany({
+    const allSourceRows = await this.prisma.bpCatalogNumber.findMany({
       where: { companyId: cid, bpId: source.id },
       include: { item: true },
+      orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
     });
+    const perItem = new Map<string, (typeof allSourceRows)[number]>();
+    for (const r of allSourceRows) {
+      if (r.item.status === 'INACTIVE') continue;
+      const cur = perItem.get(r.itemId);
+      if (!cur || (!cur.isDefault && r.isDefault)) perItem.set(r.itemId, r);
+    }
+    const sourceRows = [...perItem.values()];
     const vendorIds = [
       ...new Set(
         sourceRows.map((r) => r.item.preferredVendorId).filter(Boolean),
@@ -386,14 +512,22 @@ export class ItemManagementService {
     if (dto.mode === 'apply') {
       const work = changes.filter((c) => c.action !== 'skip');
       const byItem = new Map(pickedRows.map((r) => [r.itemId, r]));
+      const touched = new Set(work.map((c) => `${c.bpId}|${c.itemId}`));
+      await this.assertCatalogUnique(
+        cid,
+        work.map((c) => ({
+          bpId: c.bpId,
+          itemId: c.itemId,
+          catalogNo: c.catalogNo,
+        })),
+        (bpId, itemId) => touched.has(`${bpId}|${itemId}`),
+      );
       await this.prisma.$transaction(
         async (tx) => {
           for (const c of work) {
-            if (c.action === 'replace') {
-              await tx.bpCatalogNumber.deleteMany({
-                where: { companyId: cid, bpId: c.bpId, itemId: c.itemId },
-              });
-            }
+            await tx.bpCatalogNumber.deleteMany({
+              where: { companyId: cid, bpId: c.bpId, itemId: c.itemId },
+            });
             await tx.bpCatalogNumber.create({
               data: {
                 companyId: cid,
@@ -423,6 +557,15 @@ export class ItemManagementService {
     },
   ) {
     const cid = this.requireCompany(companyId);
+    if (
+      query.itemFrom &&
+      query.itemTo &&
+      query.itemFrom.localeCompare(query.itemTo, undefined, {
+        numeric: true,
+        sensitivity: 'base',
+      }) > 0
+    )
+      throw new BadRequestException('Item No. "From" must not be after "To".');
     const props = (query.properties ?? '')
       .split(',')
       .map((s) => Number(s.trim()))

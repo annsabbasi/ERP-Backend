@@ -41,6 +41,8 @@ const MODELS = [
   'customsGroup',
   'itemPropertyDefinition',
   'bpPropertyDefinition',
+  'itemSerial',
+  'itemBatch',
 ];
 const METHODS = [
   'count',

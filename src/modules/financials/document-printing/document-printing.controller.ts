@@ -38,7 +38,7 @@ export class DocumentPrintingController {
   })
   @Get('lookups')
   lookups(@CurrentUser() user: AuthedUser) {
-    return this.service.lookups(user);
+    return this.service.lookups(user, 'financials');
   }
 
   @ApiOperation({ summary: 'Documents matching the Selection Criteria window' })
@@ -48,7 +48,7 @@ export class DocumentPrintingController {
     @CurrentUser() user: AuthedUser,
     @Body() dto: DocumentPrintingSearchDto,
   ) {
-    return this.service.search(user, dto);
+    return this.service.search(user, dto, 'financials');
   }
 
   @ApiOperation({
@@ -61,7 +61,12 @@ export class DocumentPrintingController {
     @CurrentUser() user: AuthedUser,
     @Body() dto: DocumentPrintingSelectionDto,
   ) {
-    return this.service.documents(user, dto.documentType, dto.ids);
+    return this.service.documents(
+      user,
+      dto.documentType,
+      dto.ids,
+      'financials',
+    );
   }
 
   @ApiOperation({
@@ -70,7 +75,13 @@ export class DocumentPrintingController {
   @HttpCode(200)
   @Post('mark')
   mark(@CurrentUser() user: AuthedUser, @Body() dto: MarkDocumentOutputDto) {
-    return this.service.mark(user, dto.documentType, dto.ids, dto.output);
+    return this.service.mark(
+      user,
+      dto.documentType,
+      dto.ids,
+      dto.output,
+      'financials',
+    );
   }
 
   @ApiOperation({
@@ -79,6 +90,6 @@ export class DocumentPrintingController {
   @HttpCode(200)
   @Post('email')
   email(@CurrentUser() user: AuthedUser, @Body() dto: EmailDocumentsDto) {
-    return this.service.email(user, dto);
+    return this.service.email(user, dto, 'financials');
   }
 }
